@@ -10,5 +10,10 @@
 	<true/>
 	<key>com.apple.developer.networking.wifi-info</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)Prabhchintan.Chintan</string>
+		<string>$(AppIdentifierPrefix)Prabhchintan.Chintan.shared</string>
+	</array>
 </dict>
 </plist>

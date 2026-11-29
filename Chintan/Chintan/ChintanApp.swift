@@ -12,6 +12,14 @@ struct ChintanApp: App {
         if let i = args.firstIndex(of: "--house"), i + 1 < args.count {
             Keychain.override = args[i + 1]
         }
+        // As if typed in Settings, so the widget's eyes can see it follow.
+        if let i = args.firstIndex(of: "--typed"), i + 1 < args.count, !args[i + 1].isEmpty {
+            Keychain.saveHouseAddress(args[i + 1])
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        // An address typed before the widget shared it is moved into the
+        // shared group once, so the widget reads the house the app does.
+        Keychain.keepAfterFirstUnlock()
         if args.contains("--hitches") {
             HitchMeter.shared.start()
         }

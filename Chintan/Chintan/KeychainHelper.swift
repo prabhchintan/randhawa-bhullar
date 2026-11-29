@@ -31,8 +31,11 @@ enum Keychain {
         return typed() ?? House.address
     }
 
-    // The address typed in settings, which wins over the build's own.
-    private static func typed() -> String? {
+    // The address typed in settings, which wins over the build's own. Kept
+    // in a Keychain group the widget shares, so the wall on the home screen
+    // asks the same house the app does; read with no group named, so an
+    // item from before the group is found too.
+    static func typed() -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -59,9 +62,25 @@ enum Keychain {
         SecItemDelete(query as CFDictionary)
         var attributes = query
         attributes[kSecValueData as String] = Data(address.utf8)
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        // After the first unlock, so a widget refresh on a locked phone and a
+        // wake for a move can both read it.
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        if let sharedGroup {
+            var shared = attributes
+            shared[kSecAttrAccessGroup as String] = sharedGroup
+            if SecItemAdd(shared as CFDictionary, nil) == errSecSuccess { return }
+        }
+        // A build without the entitlement keeps it to the app alone.
         SecItemAdd(attributes as CFDictionary, nil)
     }
+
+    // The group the app and its widget both hold (keychain-access-groups in
+    // each target's entitlements), lettered into the app's Info.plist with
+    // the team's prefix. Nil in a build given no team.
+    private static let sharedGroup: String? = {
+        let word = Bundle.main.object(forInfoDictionaryKey: "ChintanKeychainGroup") as? String ?? ""
+        return word.isEmpty || word.hasPrefix(".") || word.contains("$(") ? nil : word
+    }()
 
     // The road: where the feed is read while the house is out of reach, its
     // door for marks, and the phone's own key for both, as the house named
@@ -105,15 +124,24 @@ enum Keychain {
     // A wake for a move comes with the phone locked more often than not, so
     // the address is readable after the first unlock, as the house's fixes
     // need; an address kept before this is moved over once, while unlocked.
+    // So too into the group the widget shares: an address typed before the
+    // group is saved again inside it, so it is never typed twice.
     static func keepAfterFirstUnlock() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
         ]
-        let change: [String: Any] = [
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        SecItemUpdate(query as CFDictionary, change as CFDictionary)
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let found = item as? [String: Any] else { return }
+        let group = found[kSecAttrAccessGroup as String] as? String
+        let kept = found[kSecAttrAccessible as String] as? String
+        let after = kSecAttrAccessibleAfterFirstUnlock as String
+        guard (sharedGroup != nil && group != sharedGroup) || kept != after,
+              let address = typed() else { return }
+        saveHouseAddress(address)
     }
 }

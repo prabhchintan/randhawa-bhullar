@@ -89,8 +89,9 @@ struct Record: Codable {
 }
 
 // The last work hung in each frame, kept in the widget's own container so an
-// evening off the tailnet still has its picture. The widget shares nothing
-// with the app: it asks the house the build names (House.address) itself.
+// evening off the tailnet still has its picture. The widget shares one thing
+// with the app, the address typed in Settings (a Keychain group both hold),
+// and asks that house itself; with none typed, the house the build names.
 enum Shared {
     private static var folder: URL {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -175,7 +176,7 @@ struct Hanger: TimelineProvider {
     // The house's next work for this frame, brought down, kept and hung;
     // nil when the house is out of reach.
     static func fresh(_ frame: String, keptAs: String? = nil) async -> Hung? {
-        guard var address = House.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty else { return nil }
+        guard var address = Keychain.loadHouseAddress()?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty else { return nil }
         if !address.contains("://") { address = "http://" + address }
         while address.hasSuffix("/") { address.removeLast() }
         let config = URLSessionConfiguration.ephemeral

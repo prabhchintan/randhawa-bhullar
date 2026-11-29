@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 // The house address, typed once and kept in the Keychain, a health check
 // that says plainly whether the house is home, and where he is. Hung on the
@@ -29,6 +30,8 @@ struct SettingsView: View {
                                 .redacted(reason: Keychain.override == nil ? [] : .placeholder)
                             SettingsAction("Save") {
                                 Keychain.saveHouseAddress(typed)
+                                // The widget asks the new house at once.
+                                WidgetCenter.shared.reloadAllTimelines()
                                 status = nil
                             }
                             .disabled(typed.isEmpty)

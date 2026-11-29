@@ -736,6 +736,8 @@ final class ChintanWidgetEyes: XCTestCase {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let app = XCUIApplication()
         app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? "", "--tab", "jharokha"]
+        // WIDGET_TYPED: the address saved as if typed in Settings, the build's own refusing.
+        if let typed = env["CHINTAN_TYPED"], !typed.isEmpty { app.launchArguments += ["--typed", typed] }
         app.launch()
         sleep(6)
         XCUIDevice.shared.press(.home)
