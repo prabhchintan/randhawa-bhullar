@@ -1224,6 +1224,28 @@ Q. The widget (Prab, 2026-09-27 19:26, verbatim: "i like this so much that
 
 ## The ledger (newest first)
 
+- 2026-11-29 · the widget follows the typed address (the house's steer, one
+  fix only). 737b882: the address typed in Settings is saved into a
+  Keychain group both the app and the widget hold (keychain-access-groups,
+  `$(AppIdentifierPrefix)Prabhchintan.Chintan.shared`, on both targets;
+  the app keeps its own app id group first so the road stays where it was),
+  readable after the first unlock so a refresh on a locked phone finds it.
+  An address saved before the group is read and saved again inside it on
+  launch, so it is never typed twice. The widget compiles KeychainHelper
+  and asks Keychain.loadHouseAddress() (typed, else House.address) for the
+  wall, the image and the glance; Save in Settings reloads every widget
+  timeline. A build signed with no team saves outside the group, as before.
+  Eyes: `see.sh --widget --typed` letters a refusing address into the build
+  and saves the real one as if typed (`--typed` launch argument). Seen
+  (/tmp/see/3, /tmp/see/4): the gallery hangs works at every size from a
+  build whose own address refuses. Not proven by the stills: the gallery
+  snapshot shows a kept work first, and this run could not reach the
+  simulator's widget container to clear it, so a fresh fetch and a kept
+  one look the same; and cloud signing for the device was not run here, so
+  the ship's own signing is the first word on the new entitlement. No new
+  door.
+  Funnel: nothing
+
 - 2026-11-25 · a like on the work itself (the house's steer, his yes of the
   day). d26d49f: on the painting alone a double tap likes the work, `POST
   /v1/mark {"surface": "painting", "thing": the shelf's id, "mark": "more",
