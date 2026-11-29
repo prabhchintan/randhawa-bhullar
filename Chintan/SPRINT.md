@@ -1241,7 +1241,10 @@ Q. The widget (Prab, 2026-09-27 19:26, verbatim: "i like this so much that
   build whose own address refuses. Not proven by the stills: the gallery
   snapshot shows a kept work first, and this run could not reach the
   simulator's widget container to clear it, so a fresh fetch and a kept
-  one look the same; and cloud signing for the device was not run here, so
+  one look the same, and in the final look (/tmp/see/last) the house did
+  not answer this Mac at its address at all (the look door said URLError,
+  Home said the house is not answering), so those gallery works were
+  almost surely kept ones; and cloud signing for the device was not run here, so
   the ship's own signing is the first word on the new entitlement. No new
   door.
   Funnel: nothing
