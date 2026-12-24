@@ -52,6 +52,10 @@ final class BhullarWalk: Eyes {
         back.tap()
         pause(1)
         see("last-year")
+        app.descendants(matching: .any).matching(identifier: "grid").firstMatch.tap()
+        pause(1)
+        see("last-year-day")
+        done()
         app.buttons["Next year"].tap()
         pause(1)
     }

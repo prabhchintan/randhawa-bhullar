@@ -67,8 +67,9 @@ for look in light dark large; do
   # After the light pass, one memory from last year, so the year picker
   # shows in the passes that follow and the walk can step back.
   if [ "$look" = light ]; then
-    GROUP=$(xcrun simctl get_app_container "$UDID" Prabhchintan.Bhullar group.Prabhchintan.Randhawa) \
-      && python3 - "$GROUP/memories.json" <<'PY' || echo "no past year to walk to"
+    GROUP=$(xcrun simctl get_app_container "$UDID" Prabhchintan.Bhullar groups \
+      | awk '$1 == "group.Prabhchintan.Randhawa" { sub(/^[^\t]*\t/, ""); print }')
+    [ -n "$GROUP" ] && python3 - "$GROUP/memories.json" <<'PY' || echo "no past year to walk to"
 import datetime, json, os, sys, uuid
 path = sys.argv[1]
 file = json.load(open(path)) if os.path.exists(path) else {"version": 1, "memories": []}
