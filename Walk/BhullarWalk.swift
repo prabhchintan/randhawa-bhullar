@@ -28,6 +28,7 @@ final class BhullarWalk: Eyes {
         for name in ["months", "weeks", "days", "hours", "minutes"] {
             see(name)
             if name == "days" { openToday(grid) }
+            if name == "days" { lastYear() }
             app.swipeLeft()
             pause(0.6)
         }
@@ -41,6 +42,18 @@ final class BhullarWalk: Eyes {
         } else {
             note("no memories button")
         }
+    }
+
+    /// Last year's days, when an older memory gives the grid a year to step
+    /// back to, then forward again.
+    private func lastYear() {
+        let back = app.buttons["Previous year"]
+        guard back.exists else { return }
+        back.tap()
+        pause(1)
+        see("last-year")
+        app.buttons["Next year"].tap()
+        pause(1)
     }
 
     private func scale(of grid: XCUIElement) -> String {

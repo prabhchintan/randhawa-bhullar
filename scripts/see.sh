@@ -64,6 +64,19 @@ for look in light dark large; do
       xcodebuild $(walk "$1" "$2") -only-testing:"$2" test-without-building \
       > "$OUT/walk-$2-$look.log" 2>&1 || { STATUS=1; echo "WALK FAILED: $2 $look (walk-$2-$look.log)"; }
   done
+  # After the light pass, one memory from last year, so the year picker
+  # shows in the passes that follow and the walk can step back.
+  if [ "$look" = light ]; then
+    GROUP=$(xcrun simctl get_app_container "$UDID" Prabhchintan.Bhullar group.Prabhchintan.Randhawa) \
+      && python3 - "$GROUP/memories.json" <<'PY' || echo "no past year to walk to"
+import datetime, json, os, sys, uuid
+path = sys.argv[1]
+file = json.load(open(path)) if os.path.exists(path) else {"version": 1, "memories": []}
+year = datetime.date.today().year - 1
+file["memories"].append({"id": str(uuid.uuid4()).upper(), "date": f"{year}-06-15T12:00:00Z", "text": "A year ago, looking"})
+json.dump(file, open(path, "w"))
+PY
+  fi
 done
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size large

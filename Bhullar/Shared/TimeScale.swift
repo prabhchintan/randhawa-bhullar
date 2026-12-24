@@ -100,6 +100,12 @@ enum TimeScale: String, CaseIterable {
         guard let anchor = spanStart(containing: date, calendar: calendar),
               let start = calendar.date(byAdding: unit, value: index - 1, to: anchor),
               let end = calendar.date(byAdding: unit, value: 1, to: start) else { return nil }
+        // Days before the first numbered week count as week 1 in `position`,
+        // so week 1 reaches back to 1 January to hold them.
+        if self == .weeks, index == 1,
+           let yearStart = calendar.dateInterval(of: .year, for: date)?.start, yearStart < start {
+            return DateInterval(start: yearStart, end: end)
+        }
         return DateInterval(start: start, end: end)
     }
 
@@ -113,8 +119,12 @@ enum TimeScale: String, CaseIterable {
             // Weeks are ordinal within the year but do not start on 1 January,
             // so the first week's own start is the anchor. Without this, week
             // N would be offset by however many days the year began mid-week.
-            guard let yearStart = calendar.dateInterval(of: .year, for: date)?.start else { return nil }
-            return calendar.dateInterval(of: .weekOfYear, for: yearStart)?.start
+            guard let yearStart = calendar.dateInterval(of: .year, for: date)?.start,
+                  let weekStart = calendar.dateInterval(of: .weekOfYear, for: yearStart)?.start else { return nil }
+            // Where a week needs four days to count (ISO, most of Europe),
+            // 1 January can fall before week 1. The count starts a week later.
+            guard calendar.ordinality(of: .weekOfYear, in: .year, for: yearStart) == 0 else { return weekStart }
+            return calendar.date(byAdding: .weekOfYear, value: 1, to: weekStart)
         case .hours, .minutes:
             return calendar.startOfDay(for: date)
         }
@@ -127,23 +137,30 @@ enum TimeScale: String, CaseIterable {
     /// from a year the year picker stepped back to. Months already carried
     /// the year regardless, so a browsed year read no differently from this
     /// one before the picker existed to make that ambiguous.
-    func label(ofUnit index: Int, containing date: Date = Date(), calendar: Calendar = .current) -> String {
+    func label(ofUnit index: Int, containing date: Date = Date(), calendar: Calendar = .current, now: Date = Date()) -> String {
         guard let interval = interval(ofUnit: index, containing: date, calendar: calendar) else {
             return "\(unitName) \(index)"
         }
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.locale = .current
-        let sameYear = calendar.isDate(interval.start, equalTo: Date(), toGranularity: .year)
+        // The year the grid shows, not the dot's first day: week 1 can begin
+        // in late December and still belong to the year after.
+        let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
         switch self {
         case .months:
             formatter.setLocalizedDateFormatFromTemplate("MMMM y")
         case .weeks:
             formatter.setLocalizedDateFormatFromTemplate("MMMd")
             let end = interval.end.addingTimeInterval(-1)
+            // A past year's week that crosses New Year names both years.
+            if !sameYear, !calendar.isDate(interval.start, equalTo: end, toGranularity: .year) {
+                formatter.setLocalizedDateFormatFromTemplate("MMMd y")
+                return formatter.string(from: interval.start) + " to " + formatter.string(from: end)
+            }
             let span = formatter.string(from: interval.start) + " to " + formatter.string(from: end)
             guard !sameYear else { return span }
-            return span + ", \(calendar.component(.year, from: interval.start))"
+            return span + ", \(calendar.component(.year, from: date))"
         case .days:
             formatter.setLocalizedDateFormatFromTemplate(sameYear ? "EEEE MMMM d" : "EEEE MMMM d, y")
         case .hours:
@@ -181,6 +198,13 @@ enum TimeScale: String, CaseIterable {
             return ScalePosition(index: index, total: total)
         }
         let ordinal = calendar.ordinality(of: unit, in: span, for: date) ?? 1
+        // The year's last day carries the true count of weeks. The calendar's
+        // own range can promise one more than the year ever reaches.
+        if self == .weeks,
+           let year = calendar.dateInterval(of: .year, for: date),
+           let total = calendar.ordinality(of: unit, in: span, for: year.end.addingTimeInterval(-1)) {
+            return ScalePosition(index: ordinal, total: total)
+        }
         let total = calendar.range(of: unit, in: span, for: date)?.count ?? fallbackTotal
         return ScalePosition(index: ordinal, total: total)
     }

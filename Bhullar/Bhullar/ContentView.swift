@@ -48,9 +48,14 @@ struct ContentView: View {
             .min()
     }
 
+    /// The instant the grid is drawn at. A past year is finished, so it is
+    /// read from its own last second: every dot filled, every dot openable.
     private func referenceDate(for date: Date) -> Date {
-        guard yearOffset != 0 else { return date }
-        return Calendar.current.date(byAdding: .year, value: yearOffset, to: date) ?? date
+        let calendar = Calendar.current
+        guard yearOffset != 0,
+              let shifted = calendar.date(byAdding: .year, value: yearOffset, to: date),
+              let year = calendar.dateInterval(of: .year, for: shifted) else { return date }
+        return year.end.addingTimeInterval(-1)
     }
 
     var body: some View {
@@ -70,7 +75,8 @@ struct ContentView: View {
                     onSelectUnit: { unit in
                         opened = OpenedDot(unit: unit, scale: scale, reference: effectiveDate)
                     },
-                    unitName: scale.unitName
+                    unitName: scale.unitName,
+                    marksCurrent: !supportsYearPicker || yearOffset == 0
                 )
                 .accessibilityIdentifier("grid")
                 .id("\(scaleRaw)-\(yearOffset)")

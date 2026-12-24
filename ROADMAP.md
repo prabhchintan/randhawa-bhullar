@@ -48,6 +48,10 @@ them, and the rule that keeps that story quiet live in
   geocoder. 2.2, gold memory days in the widgets, the camera in the composer,
   and the shared place-name cache. 2.7, the largest text and VoiceOver,
   gold in the scale widget, and past years in the grid.
+- On main, 2026-12-24, for the next earned release: the year turn. A past
+  year draws whole, with every dot openable, instead of stopping at today's
+  date; a week dot opens its own week where weeks follow ISO, and a year of
+  52 weeks shows 52; a week across New Year names the right year.
 - Next: whatever the loop learns.
 - Considering: a year picker to look at past years' grids; the minutes scale
   on Apple Watch someday.

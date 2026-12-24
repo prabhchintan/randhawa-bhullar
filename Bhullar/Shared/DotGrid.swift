@@ -57,6 +57,10 @@ struct DotGrid: View {
     /// dot a few points wide is not something anyone should have to do.
     var unitName: String = "Unit"
 
+    /// Whether the last elapsed dot is now. False for a finished year, where
+    /// no dot is today and the last one is a day like the rest.
+    var marksCurrent = true
+
     var body: some View {
         GeometryReader { proxy in
             Canvas { context, size in
@@ -75,11 +79,11 @@ struct DotGrid: View {
                         height: radius * 2
                     )
                     let color: Color
-                    if unit == current {
+                    if unit == current && marksCurrent {
                         color = palette.today
                     } else if highlighted.contains(unit) {
                         color = palette.memory
-                    } else if unit < current {
+                    } else if unit <= current {
                         color = palette.elapsed
                     } else {
                         color = palette.remaining
@@ -112,7 +116,7 @@ struct DotGrid: View {
             "\(unitName) \(position.index) of \(position.total), \(position.percent) percent elapsed"
         )
         .accessibilityAddTraits(onSelectUnit == nil ? [] : .isButton)
-        .accessibilityHint(onSelectUnit == nil ? "" : "Opens the current \(unitName.lowercased())")
+        .accessibilityHint(onSelectUnit == nil ? "" : "Opens the \(marksCurrent ? "current" : "last") \(unitName.lowercased())")
         // Activating the element opens the unit in progress. Sighted users get
         // any dot by tapping it; this at least makes the sheet reachable, and
         // "now" is the one dot that needs no aiming to mean something.
