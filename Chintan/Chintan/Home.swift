@@ -483,7 +483,7 @@ struct HomeView: View {
     // Set small and fine (Prab, 2026-12-25 11:22: the line smaller, the
     // whole "smaller much more elegant sizing").
     private var lineSize: CGFloat { scaled(16.5, .callout) }
-    private var subSize: CGFloat { scaled(12, .caption) }
+    private var subSize: CGFloat { scaled(12, .caption1) }
     private var titleSize: CGFloat { scaled(15, .subheadline) }
     private var capSize: CGFloat { scaled(9.5, .caption2) }
     private var labelColumn: CGFloat { scaled(72, .caption2) }
