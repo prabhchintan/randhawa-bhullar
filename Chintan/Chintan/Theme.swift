@@ -7,23 +7,19 @@ import UIKit
 // and the active tab, saffron only as a single mark. Each colour has its
 // own light and dark in the asset catalog. The painting is the real ground
 // of every screen; the colours are for what sits on it.
-// The house may say any of them otherwise (`GET /v1/look`, chunk P); what
-// it leaves unsaid, or a house without the door, keeps the shipped look.
 enum Theme {
-    static var ground: Color { Look.current.ground ?? Color("Ground") }
-    static var plaque: Color { Look.current.plaque ?? Color("Plaque") }
-    static var ink: Color { Look.current.ink ?? Color("Ink") }
-    static var gilt: Color { Look.current.gilt ?? Color("AccentColor") }
-    static var saffron: Color { Look.current.saffron ?? Color("Saffron") }
-    static var spacing: CGFloat { Look.current.spacing ?? 16 }
-    // How tall a scroll dissolves into the painting above the bar: a line
-    // that runs under it fades out as a leaf, never cut mid-word.
-    static var foot: CGFloat { Look.current.foot ?? 96 }
+    static let ground: Color = Color("Ground")
+    static let plaque: Color = Color("Plaque")
+    static let ink: Color = Color("Ink")
+    static let gilt: Color = Color("AccentColor")
+    static let saffron: Color = Color("Saffron")
+    static let spacing: CGFloat = 16
+    static let foot: CGFloat = 96
 
     // What is lettered straight onto the art, in either mode.
-    static var bone: Color { Look.current.bone ?? Color(red: 0.925, green: 0.910, blue: 0.875) }
-    static var lampBlack: Color { Look.current.lampBlack ?? Color(red: 0.071, green: 0.067, blue: 0.063) }
-    static var giltOnArt: Color { Look.current.giltOnArt ?? Color(red: 0.788, green: 0.647, blue: 0.373) }
+    static let bone: Color = Color(red: 0.925, green: 0.910, blue: 0.875)
+    static let lampBlack: Color = Color(red: 0.071, green: 0.067, blue: 0.063)
+    static let giltOnArt: Color = Color(red: 0.788, green: 0.647, blue: 0.373)
 
     static func title(_ style: Font.TextStyle = .title2) -> Font {
         .system(style, design: .serif).weight(.semibold)
@@ -54,91 +50,7 @@ enum Theme {
     }
 }
 
-// The look as the house says it: {"palette": {NAME: "#RRGGBB" or {"light",
-// "dark"}}, "spacing", "foot"}, the names Theme's own. Kept on the phone
-// as last read, so the house's look opens with the app, house or no house;
-// a fresh read is taken at the next drawing. Anything unsaid or unreadable
-// is nil, and Theme draws the shipped value.
-struct Look: Decodable, Equatable {
-    var ground, plaque, ink, gilt, saffron, bone, lampBlack, giltOnArt: Color?
-    var spacing, foot: CGFloat?
-
-    static let shipped = Look()
-    private(set) static var current: Look = kept()
-
-    private static let file: URL = FileManager.default
-        .urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("look.json")
-
-    // `--look PATH` is the house's eyes' own: a look read from a file, so a
-    // look the house has not served yet can be seen.
-    private static func kept() -> Look {
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "--look"), i + 1 < args.count {
-            return (try? Data(contentsOf: URL(fileURLWithPath: args[i + 1]))).flatMap(read) ?? .shipped
-        }
-        return (try? Data(contentsOf: file)).flatMap(read) ?? .shipped
-    }
-
-    private static func read(_ data: Data) -> Look? { try? JSONDecoder().decode(Look.self, from: data) }
-
-    // The house's answer: kept and drawn from; a house without the door
-    // (nil) returns the phone to the shipped look.
-    static func take(_ data: Data?) {
-        guard !ProcessInfo.processInfo.arguments.contains("--look") else { return }
-        guard let data else {
-            try? FileManager.default.removeItem(at: file)
-            current = .shipped
-            return
-        }
-        guard let look = read(data) else { return }
-        try? data.write(to: file, options: .atomic)
-        current = look
-    }
-
-    init() {}
-
-    private enum Keys: String, CodingKey { case palette, spacing, foot }
-    private struct Name: CodingKey {
-        var stringValue: String
-        var intValue: Int? { nil }
-        init(_ s: String) { stringValue = s }
-        init?(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { nil }
-    }
-    private struct Pair: Decodable { let light: String; let dark: String }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        spacing = (try? c.decode(Double.self, forKey: .spacing)).map { CGFloat($0) }
-        foot = (try? c.decode(Double.self, forKey: .foot)).map { CGFloat($0) }
-        guard let p = try? c.nestedContainer(keyedBy: Name.self, forKey: .palette) else { return }
-        func colour(_ name: String) -> Color? {
-            if let hex = try? p.decode(String.self, forKey: Name(name)) { return Self.colour(hex, hex) }
-            if let pair = try? p.decode(Pair.self, forKey: Name(name)) { return Self.colour(pair.light, pair.dark) }
-            return nil
-        }
-        (ground, plaque, ink, gilt, saffron) = (colour("ground"), colour("plaque"), colour("ink"), colour("gilt"), colour("saffron"))
-        (bone, lampBlack, giltOnArt) = (colour("bone"), colour("lampBlack"), colour("giltOnArt"))
-    }
-
-    // One colour for each mode; both must read, or the shipped one stands.
-    private static func colour(_ light: String, _ dark: String) -> Color? {
-        guard let l = ui(light), let d = ui(dark) else { return nil }
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? d : l })
-    }
-
-    private static func ui(_ hex: String) -> UIColor? {
-        var s = hex.trimmingCharacters(in: .whitespaces)
-        if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6 || s.count == 8, let v = UInt64(s, radix: 16) else { return nil }
-        let rgb = s.count == 8 ? v >> 8 : v
-        let a = s.count == 8 ? CGFloat(v & 0xFF) / 255 : 1
-        return UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
-                       blue: CGFloat(rgb & 0xFF) / 255, alpha: a)
-    }
-}
-
-// The gallery: the painting under every tab, and the shelf behind it. The
+// The gallery: the one painting under the app, and the shelf behind it. The
 // shelf (today's and the days ahead) is kept on the phone, pictures and all,
 // so the app opens on a painting with no house in reach and "next" is a tap
 // (Prab, 2026-09-23 07:15: "a dozen or so artworks that remain downloaded for
@@ -168,6 +80,39 @@ final class Gallery: ObservableObject {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.away() }
         }
+        #if !targetEnvironment(macCatalyst)
+        // The first frame is the painting: the kept shelf and the day's work
+        // are read here, before any view is drawn, the picture decoded at the
+        // screen's size straight from its file. No blank wall, no house asked.
+        if let data = try? Data(contentsOf: Self.shelfFile),
+           let saved = try? JSONDecoder().decode([HouseClient.Painting].self, from: data), !saved.isEmpty {
+            if let kept = try? Data(contentsOf: Self.yesterdayFile) {
+                yesterday = try? JSONDecoder().decode(HouseClient.Painting.self, from: kept)
+            }
+            shelf = saved
+            let first = chosen(in: saved)
+            if let ui = Self.quick(Self.file(first)) {
+                painting = first
+                image = ui
+                hold(ui, for: first.key)
+            }
+        }
+        #endif
+    }
+
+    // A kept picture decoded at once, no larger than the screen needs.
+    private static func quick(_ url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let screen = UIScreen.main
+        let side = max(screen.bounds.width, screen.bounds.height) * screen.scale * 1.04
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: side,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     private func hold(_ ui: UIImage, for key: String) {
@@ -183,12 +128,9 @@ final class Gallery: ObservableObject {
         drawn = drawn.filter { $0 == wall }
     }
 
-    private static let folder: URL = {
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let url = caches.appendingPathComponent("paintings", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }()
+    // Kept where the system never empties it on its own (Application
+    // Support, since 2026-12-25); the shelf that lived in Caches moves once.
+    private static let folder = Kept.folder("paintings")
     private static let shelfFile = folder.appendingPathComponent("shelf.json")
     private static let yesterdayFile = folder.appendingPathComponent("yesterday.json")
     private static let chosenKey = "gallery.chosen"
@@ -204,7 +146,9 @@ final class Gallery: ObservableObject {
         folder.appendingPathComponent(p.key + ".jpg")
     }
 
-    func load() async {
+    // `lead` is the day's work as Home's one answer names it: a shelf that
+    // already opens on it, every picture down, asks the house nothing more.
+    func load(lead: HouseClient.Painting? = nil) async {
         #if targetEnvironment(macCatalyst)
         // The wall opens on the last work it hung, house or no house, and
         // then turns by asking; the shelf waits as the fallback.
@@ -217,13 +161,22 @@ final class Gallery: ObservableObject {
         if !hung.isEmpty || asking { return }
         if await hang() { return }
         #endif
-        await stock()
+        await stock(lead: lead)
     }
+
+    // Whether the kept shelf is the day's, whole: it opens on the lead work
+    // and every picture is on the phone.
+    private func stocked(for lead: HouseClient.Painting?) -> Bool {
+        guard let lead, let first = shelf.first, first.key == lead.key else { return false }
+        return shelf.allSatisfy { FileManager.default.fileExists(atPath: Self.file($0).path) }
+    }
+
+    private var stockedAt = Date.distantPast
 
     // The shelf: what the phone already holds, then the house's, every
     // picture brought down. `show` false on the Mac's fallback, which turns
     // to the shelf itself.
-    private func stock(show showing: Bool = true) async {
+    private func stock(show showing: Bool = true, lead: HouseClient.Painting? = nil) async {
         // What the phone already holds is shown at once, house or no house.
         if shelf.isEmpty, let data = try? Data(contentsOf: Self.shelfFile),
            let saved = try? JSONDecoder().decode([HouseClient.Painting].self, from: data), !saved.isEmpty {
@@ -232,7 +185,12 @@ final class Gallery: ObservableObject {
             }
             shelf = saved
             if showing { await show(chosen(in: saved), animated: image == nil) }
+        } else if showing, image == nil, !shelf.isEmpty {
+            await show(chosen(in: shelf), animated: true)
         }
+        // The shelf is asked for when the day's work is not its first, and
+        // otherwise no more than once in ten minutes.
+        if stocked(for: lead) || (lead == nil && !shelf.isEmpty && Date.now.timeIntervalSince(stockedAt) < 600) { return }
         guard !fetching, let address = Keychain.loadHouseAddress(), !address.isEmpty else { return }
         fetching = true
         defer { fetching = false }
@@ -247,6 +205,7 @@ final class Gallery: ObservableObject {
         if fresh.isEmpty { fresh = (try? await house.paintings()) ?? [] }
         if fresh.isEmpty, let one = try? await house.painting() { fresh = [one] }   // an older house
         guard !fresh.isEmpty else { return }
+        stockedAt = .now
         keepYesterday(before: fresh)
         shelf = fresh
         try? JSONEncoder().encode(fresh).write(to: Self.shelfFile, options: .atomic)
@@ -256,7 +215,7 @@ final class Gallery: ObservableObject {
             try? FileManager.default.removeItem(at: Self.file(p))
             pictures[p.key] = nil
         }
-        if showing { await show(chosen(in: fresh), animated: true) }
+        if showing, chosen(in: fresh).key != painting?.key || image == nil { await show(chosen(in: fresh), animated: true) }
         // The rest of the shelf comes down quietly, so next and an evening
         // without the house both have pictures; what left the shelf leaves the phone.
         for p in fresh where !FileManager.default.fileExists(atPath: Self.file(p).path) {
@@ -305,13 +264,13 @@ final class Gallery: ObservableObject {
     }
 
     // What a hold on the painting alone came to, said at its foot.
-    enum Kept { case kept, already, noDoor, unheard }
+    enum Keeping { case kept, already, noDoor, unheard }
 
     // The painting on the wall filed in the vault's baithak by the house.
     // The phone remembers only the ids the house took, so a second hold
     // says so and asks nothing. `staged` answers as the house would, unasked,
     // for the house's own eyes.
-    func keep(staged: Bool = false) async -> Kept {
+    func keep(staged: Bool = false) async -> Keeping {
         guard let p = painting, let id = p.id else { return .unheard }
         var kept = Set(UserDefaults.standard.stringArray(forKey: Self.keptKey) ?? [])
         if kept.contains(id) { return .already }
@@ -490,8 +449,7 @@ final class Gallery: ObservableObject {
     }
 }
 
-// The painting itself, drawn once under every tab, full bleed, the tabs
-// sliding over it. While the picture is missing, the gallery wall after hours.
+// The painting itself, drawn once under the whole app, full bleed. While the picture is missing, the gallery wall after hours.
 struct Painting: View {
     @EnvironmentObject private var gallery: Gallery
     // A closer look while the painting stands alone: the pinch's scale, from
@@ -632,5 +590,12 @@ extension View {
                                startPoint: .top, endPoint: .bottom).frame(height: bottom)
             }
         }
+    }
+}
+
+extension String {
+    // The house's own rule: no long dashes on its screens, even in a museum's label.
+    var plainDashes: String {
+        replacingOccurrences(of: "\u{2013}", with: "-").replacingOccurrences(of: "\u{2014}", with: ", ")
     }
 }
