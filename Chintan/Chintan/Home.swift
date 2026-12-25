@@ -1,0 +1,747 @@
+import SwiftUI
+import UIKit
+
+// The clock is the app's, not a screen's: bone over the painting (Info.plist,
+// light content), put away with the wall for the painting alone, and turned
+// to graphite while the letter's bone paper is under it. The app's own
+// switches, old but the only ones when no screen is asked.
+private protocol ClockSetting {
+    static func hide(_ away: Bool)
+    static func dark(_ dark: Bool)
+}
+
+enum Clock {
+    static func hide(_ away: Bool) { (OldClock.self as ClockSetting.Type).hide(away) }
+    static func dark(_ dark: Bool) { (OldClock.self as ClockSetting.Type).dark(dark) }
+}
+
+private enum OldClock: ClockSetting {
+    @available(iOS, deprecated: 9.0)
+    static func hide(_ away: Bool) {
+        // The Mac's wall has no clock of the app's to hide.
+        #if !targetEnvironment(macCatalyst)
+        UIApplication.shared.setStatusBarHidden(away, with: .fade)
+        #endif
+    }
+
+    @available(iOS, deprecated: 9.0)
+    static func dark(_ dark: Bool) {
+        #if !targetEnvironment(macCatalyst)
+        UIApplication.shared.setStatusBarStyle(dark ? .darkContent : .lightContent, animated: true)
+        #endif
+    }
+}
+
+// For the house's eyes: `--open WORD` opens the app on one of its states
+// (line, label, alone, letter and letter-..., book, person), so a plate can
+// be taken of it. A phone never passes it.
+enum Eyes {
+    static let word: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "--open"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }()
+}
+
+// The longest run of whole words that sets within so many lines: a line of
+// the day is never cut mid-word and never ends in three dots; what does not
+// fit waits one tap away, in the line's own plaque.
+enum Fit {
+    static func words(_ text: String, font: UIFont, width: CGFloat, lines: Int) -> String {
+        let most = ceil(font.lineHeight * CGFloat(lines)) + 1
+        func tall(_ s: String) -> CGFloat {
+            (s as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                         options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                         attributes: [.font: font], context: nil).height
+        }
+        if tall(text) <= most { return text }
+        let words = text.split(separator: " ")
+        var low = 1
+        var high = words.count
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if tall(words[..<mid].joined(separator: " ")) <= most { low = mid } else { high = mid - 1 }
+        }
+        var cut = words[..<low].joined(separator: " ")
+        while let last = cut.last, ",;:\u{00B7}".contains(last) || last == " " { cut.removeLast() }
+        return cut
+    }
+
+    // The serif at a size, upright or italic, as UIKit measures it.
+    static func serif(_ size: CGFloat, italic: Bool = false) -> UIFont {
+        var descriptor = UIFont.systemFont(ofSize: size).fontDescriptor
+        descriptor = descriptor.withDesign(.serif) ?? descriptor
+        if italic { descriptor = descriptor.withSymbolicTraits(.traitItalic) ?? descriptor }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+}
+
+#if !targetEnvironment(macCatalyst)
+// The phone's whole frame since 2026-12-25: one Home over the one painting,
+// no bar and no pages. The painting alone is asked for on purpose, by a
+// pinch or a double tap on the bare picture (a single stray tap once
+// stripped the wall, and two in three of those were undone within two
+// seconds); there a tap brings Home back, a hold keeps the work, a swipe
+// walks the works the phone holds.
+struct Shell: View {
+    @StateObject private var gallery = Gallery()
+    @ObservedObject private var home = HomeStore.shared
+    @ObservedObject private var marks = Marks.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var alone = Eyes.word == "alone"
+    // The clock goes with the wall and comes back only once the wall has.
+    @State private var clockAway = Eyes.word == "alone"
+    // A pinch on the painting alone: how far in, and from where.
+    @GestureState(resetTransaction: Transaction(animation: .smooth)) private var pinch = Pinch()
+    @State private var turned = 0
+    // What the last keep or like came to, said for a moment in the foot.
+    @State private var foot: Foot?
+    @State private var footSaid = 0
+
+    private struct Foot: Equatable {
+        let words: String
+        let gilt: Bool
+    }
+
+    private struct Pinch: Equatable {
+        var zoom: CGFloat = 1
+        var anchor: UnitPoint = .center
+    }
+
+    var body: some View {
+        hung
+            // The tap ledger: each visit front to back, each painting for as
+            // long as it leads the wall, the painting alone; kept on the
+            // phone and handed to the house as the app leaves.
+            .onChange(of: phase, initial: true) { _, now in
+                if now == .active {
+                    Taps.shared.begin("app")
+                    if let id = gallery.painting?.id { Taps.shared.begin("painting", id: id) }
+                    if Date.now.timeIntervalSince(home.readAt) > 60 { Task { await refresh() } }
+                } else if now == .background {
+                    Taps.shared.leave()
+                }
+            }
+            .onChange(of: gallery.painting?.id, initial: true) { _, now in
+                Taps.shared.end("painting")
+                if let now { Taps.shared.begin("painting", id: now) }
+            }
+            .onChange(of: alone) { _, now in
+                if now { Taps.shared.begin("painting.alone", id: gallery.painting?.id) } else { Taps.shared.end("painting.alone") }
+            }
+            // A tap on the widget (chintan://painting/ID) lands on Home, its
+            // work on the wall when the phone holds it. It once opened the
+            // painting alone, and he tapped straight back out.
+            .onOpenURL { url in
+                guard url.scheme == "chintan", url.host == "painting" else { return }
+                Taps.shared.source = "widget"
+                let id = url.lastPathComponent
+                if alone { back() }
+                Task { if !id.isEmpty, id != "/" { await gallery.choose(id: id) } }
+            }
+    }
+
+    private var hung: some View {
+        HomeView(alone: $alone, liked: likedNow, keep: { keep() }, like: { like() })
+            // Alone, Home and its shade step away; the picture stays.
+            .opacity(alone ? 0 : 1)
+            .allowsHitTesting(!alone)
+            .overlay { if alone { looking } }
+            .overlay { keptLine }
+            // Alone, the home indicator steps back with the clock.
+            .persistentSystemOverlays(alone ? .hidden : .automatic)
+            .background { Painting(zoom: pinch.zoom, anchor: pinch.anchor) }
+            .onChange(of: alone) { _, now in if now { clockAway = true } }
+            .onChange(of: clockAway, initial: true) { _, away in Clock.hide(away) }
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: alone)
+            .sensoryFeedback(.impact(weight: .light), trigger: turned)
+            // Success when the house takes the painting or the like, a warning when it cannot.
+            .sensoryFeedback(trigger: footSaid) { _, _ in foot.map { $0.gilt ? .success : .warning } }
+            .environmentObject(gallery)
+            .tint(Theme.giltOnArt)
+    }
+
+    // One read of the house: Home's words in one answer, then the shelf only
+    // if the day's work is not already the phone's.
+    private func refresh() async {
+        await home.read()
+        await gallery.load(lead: home.body?.painting)
+    }
+
+    // The painting alone, nothing lettered on it at all.
+    private var looking: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .ignoresSafeArea()
+            // The walk holds with `--keep-staged`, so its hold never files a work.
+            .onLongPressGesture(minimumDuration: 0.6, maximumDistance: 12) {
+                keep(staged: ProcessInfo.processInfo.arguments.contains("--keep-staged"))
+            }
+            .onTapGesture { back() }
+            .gesture(
+                MagnifyGesture()
+                    .updating($pinch) { value, state, _ in
+                        if state.zoom == 1 { state.anchor = value.startAnchor }
+                        state.zoom = min(max(value.magnification, 1), 4)
+                    }
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30)
+                    .onEnded { value in
+                        let dx = value.translation.width
+                        guard pinch.zoom == 1, abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                        walk(dx > 0 ? -1 : 1)
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(gallery.painting?.title ?? "The painting")
+            .accessibilityValue(likedNow ? "Liked" : "")
+            .accessibilityHint("Double tap to bring Home back. Swipe up or down to turn.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { back() }
+            .accessibilityAction(named: "Keep this painting") { keep() }
+            .accessibilityAction(named: likedNow ? "Take back the like" : "More like this") { like() }
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: walk(1)
+                case .decrement: walk(-1)
+                @unknown default: break
+                }
+            }
+            .accessibilityIdentifier("alone")
+    }
+
+    // The answer to a keep or a like, in the screen's foot where the home
+    // indicator stands, over a short shade: gilt for a yes, saffron for a
+    // no, gone after a few seconds. Never on the painting itself.
+    private var keptLine: some View {
+        GeometryReader { g in
+            let room = max(g.safeAreaInsets.bottom, 20)
+            if let line = foot {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text(line.words)
+                        .font(Theme.label(.caption))
+                        .tracking(1)
+                        .foregroundStyle(line.gilt ? Theme.giltOnArt : Theme.saffron)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .padding(.top, 2)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: room, alignment: .top)
+                        .background(alignment: .bottom) {
+                            LinearGradient(colors: [Theme.lampBlack.opacity(0.78), Theme.lampBlack.opacity(0)],
+                                           startPoint: .bottom, endPoint: .top)
+                                .frame(height: room * 2.4)
+                        }
+                        .offset(y: g.safeAreaInsets.bottom)
+                }
+                .transition(.opacity)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func keep(staged: Bool = false) {
+        Task {
+            let answer = await gallery.keep(staged: staged)
+            if case .kept = answer { Taps.shared.note("painting.keep", id: gallery.painting?.id) }
+            let (words, gilt): (String, Bool) = switch answer {
+            case .kept: ("Kept, in the baithak", true)
+            case .already: ("Already in the baithak", true)
+            case .noDoor: ("Not kept yet; it will not hold", false)
+            case .unheard: ("Not kept; out of reach just now", false)
+            }
+            await say(Foot(words: words, gilt: gilt), aloud: words)
+        }
+    }
+
+    // Whether the work on the wall is one he has liked, by the shelf's own id.
+    private var likedNow: Bool {
+        guard let id = gallery.painting?.id else { return false }
+        return marks.has("painting", id, "more")
+    }
+
+    // His like on the work: "more" told to the house under the work's own
+    // id, so the house leans the days toward its hand and school; liked
+    // already, the same act takes it back. Held on the phone only once heard.
+    private func like() {
+        guard let p = gallery.painting, let id = p.id else { return }
+        let on = !marks.has("painting", id, "more")
+        Task {
+            let told = await marks.tell("painting", id, "more", on: on, title: p.title ?? "")
+            if told == .heard { Taps.shared.note(on ? "painting.like" : "painting.unlike", id: id) }
+            let (words, gilt): (String, Bool) = switch told {
+            case .heard: on ? ("More like this", true) : ("Taken back", true)
+            case .refused: ("Not taken; it will not hold", false)
+            case .unheard: ("Not taken; out of reach just now", false)
+            }
+            await say(Foot(words: words, gilt: gilt), aloud: words)
+        }
+    }
+
+    // A line risen in the foot, said aloud, and let go after a few seconds.
+    private func say(_ line: Foot, aloud: String) async {
+        withAnimation(.smooth) { foot = line }
+        footSaid += 1
+        UIAccessibility.post(notification: .announcement, argument: aloud)
+        let shown = footSaid
+        try? await Task.sleep(for: .seconds(3.5))
+        if footSaid == shown { withAnimation(.smooth) { foot = nil } }
+    }
+
+    private func walk(_ by: Int) {
+        Task { if await gallery.turn(by) { turned += 1 } }
+    }
+
+    private func back() {
+        withAnimation(.smooth) {
+            alone = false
+        // Put away again before this ends, the clock stays away.
+        } completion: { if !alone { clockAway = false } }
+    }
+}
+
+// Home: the day's painting, full bleed and untouched, and at its foot one
+// legend over a shade, the way a plate carries its caption. A small gilt
+// kicker (the date, whose line it is); the line whole, in the italic; a gilt
+// hairline; then up to three rows of words, each the full width and a
+// thumb tall: the letter, the visitors, one named thing for today, absent
+// when there is nothing true to say; and the painting's label in one quiet
+// line at the very foot, its museum card and Settings on a hold. Nothing
+// else: no bar, no chips, no meters. The words are the house's (HomeStore);
+// the first frame sets the copy the phone kept.
+struct HomeView: View {
+    @Binding var alone: Bool
+    let liked: Bool
+    let keep: () -> Void
+    let like: () -> Void
+
+    @EnvironmentObject private var gallery: Gallery
+    @ObservedObject private var home = HomeStore.shared
+    @ObservedObject private var letter = LetterStore.shared
+    @Environment(\.openURL) private var openURL
+    @State private var lineOpen = Eyes.word == "line"
+    @State private var labelOpen = Eyes.word == "label"
+    @State private var showLetter = Eyes.word?.hasPrefix("letter") ?? false
+    @State private var showVisitors = Eyes.word == "book" || Eyes.word == "person"
+    @State private var showSettings = ProcessInfo.processInfo.arguments.contains("--settings")
+    // How tall the legend stands, so the shade begins a little above it.
+    @State private var legendHeight: CGFloat = 320
+    @ScaledMetric(relativeTo: .title3) private var lineSize: CGFloat = 20
+    @ScaledMetric(relativeTo: .footnote) private var subSize: CGFloat = 13
+
+    private static let margin: CGFloat = 22
+    private static let labelColumn: CGFloat = 80
+    private var measure: CGFloat { UIScreen.main.bounds.width - Self.margin * 2 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            bare
+            legend
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { legendHeight = $0 }
+        }
+        .background(alignment: .bottom) { shade }
+        .overlay(alignment: .bottom) {
+            if labelOpen, let painting = gallery.painting, painting.title != nil {
+                LabelPlaque(painting: painting, liked: liked,
+                            keep: { fold(); keep() }, like: { fold(); like() },
+                            settings: { fold(); showSettings = true })
+                    .padding(.horizontal, Self.margin - 6)
+                    .padding(.bottom, 10)
+                    .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+            }
+        }
+        // Home is lettered on the painting, so it is night here in either mode.
+        .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: labelOpen) { _, now in now }
+        .onChange(of: showVisitors) { _, now in if now { Taps.shared.begin("book") } else { Taps.shared.end("book") } }
+        .fullScreenCover(isPresented: $showLetter) {
+            LetterView(eyes: Eyes.word)
+        }
+        .sheet(isPresented: $showVisitors) {
+            VisitorsView(since: Eyes.word == nil ? GuestBook.looked : GuestBook.monthAgo, openBusiest: Eyes.word == "person")
+                .presentationBackground(.ultraThinMaterial)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSettings) {
+            // The sheet hangs on the same painting.
+            SettingsView()
+                .environmentObject(gallery)
+        }
+    }
+
+    private func fold() { withAnimation(.snappy) { labelOpen = false } }
+
+    // The bare picture above the legend. Two taps, or a pinch, leave the
+    // painting alone; one tap only folds whatever stands open.
+    private var bare: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { withAnimation(.smooth) { alone = true } }
+            .onTapGesture {
+                if labelOpen { fold() }
+                if lineOpen { foldLine() }
+            }
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { pinch in
+                        if pinch.magnification > 1.12, !alone { withAnimation(.smooth) { alone = true } }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(gallery.painting?.title ?? "The painting")
+            .accessibilityHint("Double tap twice to see the painting alone")
+            .accessibilityAction(named: "The painting alone") { alone = true }
+            .accessibilityIdentifier("painting")
+    }
+
+    // The shade is the tool that lets bone and gilt read on any picture: it
+    // rises from nothing a little above the legend to a held dark under its
+    // first line, pale work or dark.
+    private var shade: some View {
+        let rise: CGFloat = 96
+        let whole = legendHeight + rise
+        let top = rise / max(whole, 1)
+        return LinearGradient(stops: [.init(color: .black.opacity(0), location: 0),
+                                      .init(color: .black.opacity(0.46), location: top * 0.6),
+                                      .init(color: .black.opacity(0.76), location: top),
+                                      .init(color: .black.opacity(0.86), location: min(top + 0.22, 0.96)),
+                                      .init(color: .black.opacity(0.92), location: 1)],
+                              startPoint: .top, endPoint: .bottom)
+            .frame(height: whole)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var legend: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let line = home.body?.line {
+                theLine(line)
+            } else {
+                kicker(nil)
+            }
+            let rows = shownRows
+            if !rows.isEmpty {
+                Rectangle()
+                    .fill(Theme.giltOnArt.opacity(0.5))
+                    .frame(height: 0.5)
+                    .padding(.top, 14)
+                    .accessibilityHidden(true)
+                ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
+                    if n > 0 {
+                        Rectangle()
+                            .fill(Theme.bone.opacity(0.14))
+                            .frame(height: 0.5)
+                            .accessibilityHidden(true)
+                    }
+                    wordRow(row)
+                }
+            }
+            label
+        }
+        .padding(.horizontal, Self.margin)
+        .padding(.bottom, 2)
+    }
+
+    // The rows as the house orders them, a row it gave no words left out;
+    // and, on a phone that has never been told where the house is, the one
+    // row that opens Settings.
+    private var shownRows: [HomeBody.Row] {
+        if let rows = home.body?.rows { return rows.filter { !$0.title.isEmpty } }
+        if (Keychain.loadHouseAddress() ?? "").isEmpty {
+            return [.init(key: "settings", label: "SETTINGS", title: "Where the house is", sub: "not yet told")]
+        }
+        return []
+    }
+
+    // The date, a middle dot, whose line it is: one row of small gilt
+    // capitals. Words kept from a day gone by, with the house out of reach,
+    // say so here and nowhere else: "from" and their own day, a shade quieter.
+    private func kicker(_ line: HomeBody.Line?) -> some View {
+        let day = home.body?.dateWords ?? Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let date = (home.stale ? "from " : "") + day
+        let whose = line?.kicker.plainDashes ?? ""
+        return (Text(date.uppercased()).foregroundStyle(home.stale ? Theme.bone.opacity(0.72) : Theme.giltOnArt)
+                + Text(whose.isEmpty ? "" : "  \u{00B7}  " + whose.uppercased()).foregroundStyle(Theme.giltOnArt))
+            .font(.system(.caption2, design: .serif).weight(.medium))
+            .tracking(1.2)
+            .fixedSize(horizontal: false, vertical: true)
+            .shadow(color: .black.opacity(0.6), radius: 3)
+            .accessibilityIdentifier("date")
+    }
+
+    // Home's one line, whole: up to four lines of the italic, ending on a
+    // whole word. Tapped, it stands on its plaque with the longer telling
+    // and his marks; again, it folds.
+    private func theLine(_ line: HomeBody.Line) -> some View {
+        VStack(alignment: .leading, spacing: lineOpen ? 6 : 7) {
+            kicker(line)
+                .shadow(color: .black.opacity(lineOpen ? 0 : 0.6), radius: 3)
+            if lineOpen {
+                Text(line.more.plainDashes)
+                    .font(.system(.subheadline, design: .serif))
+                    .foregroundStyle(Theme.ink)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                MarkRow(surface: "line", thing: line.thing, title: line.text)
+            } else {
+                Text(Fit.words(line.text.plainDashes, font: Fit.serif(lineSize, italic: true), width: measure, lines: 4))
+                    .font(.system(size: lineSize, design: .serif).italic())
+                    .foregroundStyle(Theme.bone.opacity(0.96))
+                    .lineSpacing(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: .black.opacity(0.55), radius: 4)
+            }
+        }
+        .padding(.horizontal, lineOpen ? 16 : 0)
+        .padding(.top, lineOpen ? 13 : 0)
+        .padding(.bottom, lineOpen ? 4 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if lineOpen {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.plaque.opacity(0.97))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.gilt.opacity(0.55), lineWidth: 0.5))
+            }
+        }
+        .padding(.horizontal, lineOpen ? -6 : 0)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if lineOpen {
+                foldLine()
+            } else {
+                withAnimation(.snappy) { lineOpen = true }
+                Taps.shared.begin("line", id: line.kind)
+            }
+        }
+        .accessibilityElement(children: lineOpen ? .contain : .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(lineOpen ? "Folds it" : "Opens the whole of it")
+        .accessibilityIdentifier("line")
+    }
+
+    private func foldLine() {
+        withAnimation(.snappy) { lineOpen = false }
+        Taps.shared.end("line")
+    }
+
+    // One row of words: the gilt label, the title, the italic under it, and
+    // a small gilt mark at the far end when the row opens something.
+    private func wordRow(_ row: HomeBody.Row) -> some View {
+        let opens = row.key == "letter" || row.key == "visitors" || row.key == "settings" || row.url != nil
+        let unread = row.key == "letter" && (row.issue ?? 0) > letter.opened
+        let width = measure - Self.labelColumn - (opens ? 20 : 0)
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(row.label.uppercased())
+                .font(.system(.caption2, design: .serif).weight(.medium))
+                .tracking(1.6)
+                .foregroundStyle(Theme.giltOnArt)
+                .lineLimit(1)
+                .frame(width: Self.labelColumn, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Fit.words((row.title + (unread ? ", unread" : "")).plainDashes, font: Fit.serif(17), width: width, lines: 1))
+                    .font(.system(size: 17, design: .serif))
+                    .foregroundStyle(Theme.bone)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let sub = row.sub, !sub.isEmpty {
+                    Text(Fit.words(sub.plainDashes, font: Fit.serif(subSize, italic: true), width: width, lines: 2))
+                        .font(.system(size: subSize, design: .serif).italic())
+                        .foregroundStyle(Theme.bone.opacity(0.76))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            if opens {
+                Text("\u{203A}")
+                    .font(.system(size: 20, design: .serif))
+                    .foregroundStyle(Theme.giltOnArt)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard opens else { return }
+            switch row.key {
+            case "letter": showLetter = true
+            case "visitors": showVisitors = true
+            case "settings": showSettings = true
+            default: if let url = row.url.flatMap(URL.init(string:)) { openURL(url) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityIdentifier(row.key)
+    }
+
+    // The painting's label, one quiet line: its title in short, where and
+    // when. Held, the museum's whole card rises, with keep, more like this,
+    // and Settings.
+    @ViewBuilder private var label: some View {
+        if let painting = gallery.painting, let title = painting.title {
+            let short = Self.short(title.plainDashes)
+            let maker = Self.maker(painting)
+            let year = (painting.year ?? "").plainDashes
+            let tail = [maker, year].filter { !$0.isEmpty }.joined(separator: ", ")
+            ViewThatFits(in: .horizontal) {
+                if !tail.isEmpty { labelText(short + "  \u{00B7}  " + tail) }
+                if !year.isEmpty { labelText(short + "  \u{00B7}  " + year) }
+                labelText(short)
+                labelText(Fit.words(short, font: Fit.serif(12, italic: true), width: measure, lines: 1))
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .opacity(labelOpen ? 0.3 : 1)
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 24) {
+                withAnimation(.snappy) { labelOpen.toggle() }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Hold for the museum's card, keep, and Settings")
+            .accessibilityAction(named: "The museum's card") { withAnimation(.snappy) { labelOpen.toggle() } }
+            .accessibilityAction(named: "Keep this painting") { keep() }
+            .accessibilityAction(named: "Settings") { showSettings = true }
+            .accessibilityIdentifier("label")
+        } else {
+            // No work on the wall yet: the hold still reaches Settings.
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 0.35) { showSettings = true }
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func labelText(_ words: String) -> some View {
+        Text(words)
+            .font(.system(size: 12, design: .serif).italic())
+            .foregroundStyle(Theme.bone.opacity(0.74))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    // A long museum title in its first clause: "Habbaza meets Bashir under
+    // a tree" of "..., from a Tuti-nama (Tales of a Parrot): Twenty-fourth Night".
+    static func short(_ title: String) -> String {
+        guard title.count > 34 else { return title }
+        var cut = title
+        for mark in [", from ", ": ", " (", ", "] {
+            if let r = cut.range(of: mark), cut.distance(from: cut.startIndex, to: r.lowerBound) >= 12 {
+                cut = String(cut[..<r.lowerBound])
+            }
+        }
+        return cut
+    }
+
+    // Who or where, in its fewest words: "Mughal India" of "Mughal India,
+    // court of Akbar (reigned 1556-1605)".
+    static func maker(_ painting: HouseClient.Painting) -> String {
+        var name = (painting.artist ?? "").plainDashes
+        if let open = name.range(of: " (") { name = String(name[..<open.lowerBound]) }
+        if let comma = name.range(of: ", ") { name = String(name[..<comma.lowerBound]) }
+        return name
+    }
+}
+
+// The label held: the wall card read close up, the year in gilt, the title
+// in the serif, the artist and who they were, and under a hairline the
+// credit; then, as plain words to press, keep, more like this, and Settings.
+private struct LabelPlaque: View {
+    let painting: HouseClient.Painting
+    let liked: Bool
+    let keep: () -> Void
+    let like: () -> Void
+    let settings: () -> Void
+
+    var body: some View {
+        let (name, about) = Self.split((painting.artist ?? "").plainDashes)
+        VStack(alignment: .leading, spacing: 8) {
+            if let year = painting.year, !year.isEmpty {
+                Text(year.plainDashes)
+                    .font(Theme.label(.caption))
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.gilt)
+            }
+            Text((painting.title ?? "").plainDashes)
+                .font(.system(.title3, design: .serif).italic())
+                .foregroundStyle(Theme.ink)
+            if !name.isEmpty || about != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    if !name.isEmpty {
+                        Text(name)
+                            .font(.system(.callout, design: .serif))
+                            .foregroundStyle(Theme.ink)
+                    }
+                    if let about {
+                        Text(about)
+                            .font(.system(.footnote, design: .serif))
+                            .foregroundStyle(Theme.ink.opacity(0.75))
+                    }
+                }
+            }
+            if let medium = painting.medium, !medium.isEmpty {
+                Text(medium.plainDashes)
+                    .font(.system(.footnote, design: .serif))
+                    .foregroundStyle(Theme.ink.opacity(0.75))
+            }
+            if let credit = painting.credit, !credit.isEmpty {
+                Rectangle()
+                    .fill(Theme.gilt.opacity(0.5))
+                    .frame(width: 36, height: 0.5)
+                    .padding(.top, 2)
+                Text(credit.plainDashes)
+                    .font(.system(.caption, design: .serif))
+                    .foregroundStyle(Theme.ink.opacity(0.7))
+            }
+            Rectangle()
+                .fill(Theme.gilt.opacity(0.35))
+                .frame(height: 0.5)
+                .padding(.top, 4)
+            HStack(spacing: 0) {
+                word("Keep", run: keep)
+                word(liked ? "Liked" : "More like this", lit: liked, run: like)
+                Spacer(minLength: 8)
+                word("Settings", run: settings)
+                    .accessibilityIdentifier("settings")
+            }
+            .padding(.top, -6)
+            .padding(.bottom, -8)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .background(Theme.plaque, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .plaque(radius: 14)
+    }
+
+    private func word(_ name: String, lit: Bool = false, run: @escaping () -> Void) -> some View {
+        Text(name)
+            .font(Theme.label(.footnote))
+            .tracking(1)
+            .foregroundStyle(lit ? Theme.saffron : Theme.gilt)
+            .lineLimit(1)
+            .padding(.trailing, 20)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: run)
+            .accessibilityAddTraits(.isButton)
+    }
+
+    // "Edgar Degas (French, 1834-1917)" is the name on the card and the
+    // rest under it.
+    private static func split(_ artist: String) -> (String, String?) {
+        guard let open = artist.range(of: " ("), artist.hasSuffix(")") else { return (artist, nil) }
+        let about = artist[open.upperBound...].dropLast()
+        return (String(artist[..<open.lowerBound]), about.isEmpty ? nil : String(about))
+    }
+}
+#endif

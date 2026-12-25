@@ -21,7 +21,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     SettingsRoom("The house") {
                         HStack(alignment: .firstTextBaseline, spacing: 16) {
-                            TextField("http://100.x.x.x:port", text: $address)
+                            TextField("The house\u{2019}s address", text: $address)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .keyboardType(.URL)
@@ -47,10 +47,8 @@ struct SettingsView: View {
                                 Task { await checkHealth() }
                             }
                             .disabled(checking || typed.isEmpty)
-                            if checking {
-                                ProgressView()
-                            } else if let status {
-                                Text(status)
+                            if checking || status != nil {
+                                Text(checking ? "Asking." : status ?? "")
                                     .font(.system(.body, design: .serif).italic())
                                     .foregroundStyle(Theme.ink.opacity(0.8))
                             }
@@ -60,10 +58,12 @@ struct SettingsView: View {
                     // room, each asked for there and each his to stop. The Mac has none.
                     #if !targetEnvironment(macCatalyst)
                     Text("The senses")
-                        .font(.system(.title, design: .serif).weight(.semibold))
+                        .font(.system(.title2, design: .serif).weight(.semibold))
                         .foregroundStyle(Theme.bone)
-                        .shadow(color: .black.opacity(0.7), radius: 10)
                         .accessibilityAddTraits(.isHeader)
+                        // On the same smoked mount as a room's name, so a pale
+                        // passage of the picture never takes the words.
+                        .mount()
                         .padding(.top, 8)
                         .padding(.bottom, -12)
                         .id("senses")
@@ -119,10 +119,15 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.bone)
                 .accessibilityAddTraits(.isHeader)
             HStack {
-                Button("Done") { dismiss() }
-                    .fontWeight(.medium)
+                Text("Done")
+                    .font(Theme.label(.subheadline))
+                    .tracking(1)
                     .foregroundStyle(Theme.giltOnArt)
-                    .frame(minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("done")
                 Spacer()
             }
         }
@@ -140,7 +145,7 @@ struct SettingsView: View {
             let health = try await HouseClient(baseAddress: address).health()
             status = health.ok ? "chintan is home." : "The house answered, but not well."
         } catch {
-            status = "The house is not answering. Are you on the tailnet?"
+            status = "The house is not answering from here."
         }
     }
 }
