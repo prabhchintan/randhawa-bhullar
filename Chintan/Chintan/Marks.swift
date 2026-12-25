@@ -2,9 +2,10 @@ import SwiftUI
 
 // His marks (Prab, 2026-11-21 13:01: "more of something or less of something
 // or upvote or downvote or bookmark ... capture my feedback and incorporate
-// it in your cycles"). One small row under a thing: more, less, keep, and a
-// few words of his own. The house never asks for a mark; the row is there
-// when he wants it. What he marked is held on the phone so the row shows it,
+// it in your cycles"). One small row under a thing: more and keep in plain
+// words, and behind a hold, less and a few words of his own (433 more
+// against 2 less by 2026-12-25, so less stepped back). The house never asks
+// for a mark; the row is there when he wants it. What he marked is held on the phone so the row shows it,
 // and told to the house (POST /v1/mark); a mark the house did not hear waits
 // and goes with the next.
 @MainActor final class Marks: ObservableObject {
@@ -42,17 +43,19 @@ import SwiftUI
     func toggle(_ surface: String, _ thing: String, _ mark: String, title: String, url: String = "") {
         let k = Self.key(surface, thing, mark)
         let on = !held.contains(k)
+        // The other end of the dial comes off only when it was on: a plain
+        // "more" once reached the house as three rows, two of them "less off".
+        var off: String?
         if on {
             held.insert(k)
-            if mark == "more" { held.remove(Self.key(surface, thing, "less")) }
-            if mark == "less" { held.remove(Self.key(surface, thing, "more")) }
+            let other = mark == "more" ? "less" : mark == "less" ? "more" : ""
+            if !other.isEmpty, held.remove(Self.key(surface, thing, other)) != nil { off = other }
         } else {
             held.remove(k)
         }
         // A year of marks is a few hundred keys; the oldest are let go past that.
         UserDefaults.standard.set(Array(held.prefix(2000)), forKey: Self.heldKey)
-        if mark == "more", on { send(Body(surface: surface, thing: thing, mark: "less", on: false, title: title, words: "", url: "")) }
-        if mark == "less", on { send(Body(surface: surface, thing: thing, mark: "more", on: false, title: title, words: "", url: "")) }
+        if let off { send(Body(surface: surface, thing: thing, mark: off, on: false, title: title, words: "", url: "")) }
         send(Body(surface: surface, thing: thing, mark: mark, on: on, title: title, words: "", url: url))
     }
 
@@ -108,40 +111,52 @@ import SwiftUI
     }
 }
 
-// The row itself: three small glyphs and a pencil, quiet until touched.
-struct MarkRow: View {
+// The row itself: two plain words, More and Keep, each a full thumb's
+// target, in ink that reads; gilt once given. Pressed and held anywhere, the
+// row opens its second half: Less, and a word of his own.
+struct MarkRow<Trailing: View>: View {
     let surface: String
     let thing: String
     let title: String
     var url: String = ""
     var ink: Color = Theme.ink
+    // What stands at the row's far end (a piece's links), on the same line.
+    @ViewBuilder var trailing: () -> Trailing
 
     @ObservedObject private var marks = Marks.shared
+    // The second half, opened by a hold; `--open letter-marks` opens it for the house's eyes.
+    @State private var open = ProcessInfo.processInfo.arguments.contains("letter-marks")
     @State private var writing = false
     @State private var words = ""
     @State private var said = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                glyph("more", "arrow.up", "More of this")
-                glyph("less", "arrow.down", "Less of this")
-                glyph("keep", marks.has(surface, thing, "keep") ? "bookmark.fill" : "bookmark", "Keep")
-                Button {
-                    withAnimation(.snappy) { writing.toggle() }
-                    focused = writing
-                } label: {
-                    Image(systemName: said ? "checkmark" : "pencil.line")
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(writing || said ? Theme.gilt : ink.opacity(0.38))
-                        .frame(width: 38, height: 34)
-                        .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 0) {
+                word("More", mark: "more", says: "More of this")
+                word(marks.has(surface, thing, "keep") ? "Kept" : "Keep", mark: "keep", says: "Keep")
+                if open {
+                    word("Less", mark: "less", says: "Less of this")
+                        .transition(.opacity)
+                    lettered(said ? "Said" : "Say", lit: writing || said)
+                        .onTapGesture {
+                            withAnimation(.snappy) { writing.toggle() }
+                            focused = writing
+                        }
+                        .accessibilityLabel("Say something about this")
+                        .accessibilityAddTraits(.isButton)
+                        .transition(.opacity)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Say something about this")
+                Spacer(minLength: 8)
+                trailing()
             }
-            .padding(.leading, -12)
+            .background {
+                // The bare stretch of the row takes the hold too.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: 0.35) { unfold() }
+            }
             if writing {
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField("A word on this", text: $words, axis: .vertical)
@@ -149,40 +164,66 @@ struct MarkRow: View {
                         .foregroundStyle(ink)
                         .lineLimit(1...5)
                         .focused($focused)
-                    Button("Send") {
-                        marks.say(surface, thing, title: title, words: words)
-                        words = ""
-                        focused = false
-                        withAnimation(.snappy) { writing = false; said = true }
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .tracking(1.4)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Theme.gilt)
-                    .buttonStyle(.plain)
-                    .disabled(words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text("SEND")
+                        .font(.system(size: 11, weight: .medium))
+                        .tracking(1.4)
+                        .foregroundStyle(Theme.gilt.opacity(words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1))
+                        .frame(minWidth: 44, minHeight: 30)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                            marks.say(surface, thing, title: title, words: words)
+                            words = ""
+                            focused = false
+                            withAnimation(.snappy) { writing = false; said = true }
+                        }
+                        .accessibilityAddTraits(.isButton)
                 }
                 .padding(.vertical, 10)
                 .padding(.horizontal, 12)
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.gilt.opacity(0.5), lineWidth: 0.5))
+                .padding(.bottom, 8)
             }
         }
         .sensoryFeedback(.selection, trigger: marks.held.count)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: open)
+        .accessibilityAction(named: open ? "Fewer marks" : "More marks: less, and a word") { unfold() }
     }
 
-    private func glyph(_ mark: String, _ symbol: String, _ label: String) -> some View {
-        let on = marks.has(surface, thing, mark)
-        return Button {
-            marks.toggle(surface, thing, mark, title: title, url: url)
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.gilt : ink.opacity(0.38))
-                .frame(width: 38, height: 34)
-                .contentShape(Rectangle())
+    private func unfold() {
+        withAnimation(.snappy) {
+            open.toggle()
+            if !open { writing = false }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // One mark as a word: a tap gives or takes it, a hold opens the rest.
+    private func word(_ name: String, mark: String, says: String) -> some View {
+        let on = marks.has(surface, thing, mark)
+        return lettered(name, lit: on)
+            .onTapGesture { marks.toggle(surface, thing, mark, title: title, url: url) }
+            .onLongPressGesture(minimumDuration: 0.35) { unfold() }
+            .accessibilityLabel(says)
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func lettered(_ name: String, lit: Bool) -> some View {
+        Text(name.uppercased())
+            .font(.system(size: 11.5, weight: lit ? .semibold : .medium))
+            .tracking(1.6)
+            .foregroundStyle(lit ? Theme.gilt : ink.opacity(0.64))
+            .padding(.bottom, 3)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Theme.gilt.opacity(lit ? 0.9 : 0)).frame(height: 0.75)
+            }
+            .padding(.trailing, 22)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
+extension MarkRow where Trailing == EmptyView {
+    init(surface: String, thing: String, title: String, url: String = "", ink: Color = Theme.ink) {
+        self.init(surface: surface, thing: thing, title: title, url: url, ink: ink) { EmptyView() }
     }
 }

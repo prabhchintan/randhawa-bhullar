@@ -40,34 +40,69 @@ struct LetterIssue: Codable, Equatable {
 }
 
 // The issue as last read: from the house when it is in reach, else by the
-// feed's own road (the worker keeps the newest issue), else the copy the
-// phone kept. The newest number he has opened is kept, so Home can mark an
-// issue he has not yet read.
+// road (the worker keeps the newest issue), else the copy the phone kept.
+// The last seven issues stay on the phone with their pictures, so the letter
+// opens whole out of reach and yesterday's is one move from today's end.
+// The newest number he has opened is kept, so Home can say an issue is unread;
+// and his place in each issue, so reopening returns to where he was.
 @MainActor final class LetterStore: ObservableObject {
     static let shared = LetterStore()
 
     @Published private(set) var issue: LetterIssue?
     @Published private(set) var loaded = false
     @Published private(set) var opened = UserDefaults.standard.integer(forKey: LetterStore.openedKey)
+    // The numbers of the issues the phone holds, newest first.
+    @Published private(set) var past: [Int] = []
 
     private static let openedKey = "letter.opened"
-    private static let file: URL = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("letter.json")
+    private static let file = Kept.file("letter.json")
+    private static let shelf = Kept.folder("letters")
+    private static let most = 7
+    private var older: [Int: LetterIssue] = [:]
 
     private init() {
-        if let data = try? Data(contentsOf: Self.file) { issue = try? JSONDecoder().decode(LetterIssue.self, from: data) }
+        if let data = try? Data(contentsOf: Self.file) {
+            issue = try? JSONDecoder().decode(LetterIssue.self, from: data)
+            // The one issue kept before the shelf began joins it.
+            if let issue, !FileManager.default.fileExists(atPath: Self.leaf(issue.issue).path) {
+                try? data.write(to: Self.leaf(issue.issue), options: .atomic)
+            }
+        }
+        past = Self.numbers()
     }
 
-    // An issue come since he last opened the letter.
-    var unread: Bool { (issue?.issue ?? 0) > opened && opened > 0 }
+    private static func leaf(_ no: Int) -> URL { shelf.appendingPathComponent("\(no).json") }
 
-    func markOpened() {
-        guard let no = issue?.issue else { return }
-        // The first look only sets the mark, the way the guest book does.
-        if no != opened {
-            opened = no
-            UserDefaults.standard.set(no, forKey: Self.openedKey)
+    private static func numbers() -> [Int] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: shelf.path)) ?? [])
+            .compactMap { $0.hasSuffix(".json") ? Int($0.dropLast(5)) : nil }
+            .sorted(by: >)
+    }
+
+    // A kept issue by its number.
+    func kept(_ no: Int) -> LetterIssue? {
+        if no == issue?.issue { return issue }
+        if let held = older[no] { return held }
+        guard let data = try? Data(contentsOf: Self.leaf(no)),
+              let old = try? JSONDecoder().decode(LetterIssue.self, from: data) else { return nil }
+        older[no] = old
+        return old
+    }
+
+    func markOpened(_ no: Int) {
+        guard no > opened else { return }
+        opened = no
+        UserDefaults.standard.set(no, forKey: Self.openedKey)
+    }
+
+    // His place in an issue: the piece that led the screen when he left.
+    static func place(in no: Int) -> String? { UserDefaults.standard.string(forKey: "letter.place.\(no)") }
+
+    static func keep(place: String?, in no: Int) {
+        if let place {
+            UserDefaults.standard.set(place, forKey: "letter.place.\(no)")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "letter.place.\(no)")
         }
     }
 
@@ -77,25 +112,30 @@ struct LetterIssue: Codable, Equatable {
         if let address = Keychain.loadHouseAddress(), !address.isEmpty {
             data = try? await HouseClient(baseAddress: address).letter()
         }
-        if data == nil, let road = Keychain.loadRoad(),
-           let url = URL(string: road.url.replacingOccurrences(of: "/chintan/timeline", with: "/chintan/letter")),
-           url.scheme == "https" {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 12
-            request.setValue("Bearer " + road.token, forHTTPHeaderField: "Authorization")
-            if let (body, response) = try? await URLSession.shared.data(for: request),
-               (response as? HTTPURLResponse)?.statusCode == 200 {
-                data = body
-            }
-        }
-        guard let data, let fresh = try? JSONDecoder().decode(LetterIssue.self, from: data), !fresh.pieces.isEmpty else { return }
-        // Never an older issue over a newer one the phone already holds.
-        if let held = issue, held.issue > fresh.issue { return }
-        if fresh != issue {
+        if data == nil { data = await Road.letter() }
+        if let data, let fresh = try? JSONDecoder().decode(LetterIssue.self, from: data), !fresh.pieces.isEmpty,
+           // Never an older issue over a newer one the phone already holds.
+           (issue?.issue ?? 0) <= fresh.issue, fresh != issue {
             issue = fresh
+            older[fresh.issue] = nil
             try? data.write(to: Self.file, options: .atomic)
+            try? data.write(to: Self.leaf(fresh.issue), options: .atomic)
+            for old in Self.numbers().dropFirst(Self.most) {
+                try? FileManager.default.removeItem(at: Self.leaf(old))
+                Self.keep(place: nil, in: old)
+            }
+            past = Self.numbers()
         }
-        if opened == 0 { markOpened() }
+        await bringPictures()
+    }
+
+    // Every picture of the newest issue comes down with it; what only a
+    // dropped issue named leaves the phone.
+    private func bringPictures() async {
+        guard let issue else { return }
+        await LetterPictures.shared.bring(issue.pieces.compactMap(\.image))
+        let named = past.compactMap { kept($0) }.flatMap { $0.pieces.compactMap(\.image) }
+        if !named.isEmpty { LetterPictures.shared.keep(only: named) }
     }
 }
 
@@ -103,79 +143,169 @@ struct LetterView: View {
     @ObservedObject private var store = LetterStore.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     // The pieces on the screen now and since when, for the tap ledger.
     @State private var onScreen: [String: Date] = [:]
+    // An older issue asked for at the letter's end; nil is the newest.
+    @State private var older: Int?
+    // The piece that leads the screen, and whether his place is being kept
+    // yet (not until the letter has returned to where he was).
+    @State private var lead: String?
+    @State private var keeping = false
+    @State private var closing = false
 
     // The letter is one sheet, the way the mail is: the mail's own face (Iowan
-    // Old Style), a masthead, the pieces one under another with a gilt
-    // ornament between, nothing boxed (his word, 2026-11-21 12:55: the font
-    // size and the presentation "more classy").
+    // Old Style), a masthead, the pieces one under another, nothing boxed (his
+    // word, 2026-11-21 12:55: the font size and the presentation "more classy").
     private enum Face {
         static func roman(_ size: CGFloat, _ style: Font.TextStyle = .body) -> Font { .custom("IowanOldStyle-Roman", size: size, relativeTo: style) }
         static func italic(_ size: CGFloat, _ style: Font.TextStyle = .body) -> Font { .custom("IowanOldStyle-Italic", size: size, relativeTo: style) }
         static func bold(_ size: CGFloat, _ style: Font.TextStyle = .title3) -> Font { .custom("IowanOldStyle-Bold", size: size, relativeTo: style) }
     }
 
-    // For the house's eyes: `--open letter-N` opens on the Nth piece.
+    // How a piece is set, by its kind. The long ones he stays on (a talk, a
+    // thread, a lesson, a teacher: a minute to four each) are given a larger
+    // hand, the whole measure for their picture and the ornament around
+    // them; a pick (twenty seconds) is set tight, three to a screen. The
+    // leading is a book page's, near one and a half.
+    private struct Cut {
+        var title: CGFloat = 19
+        var body: CGFloat = 16.5
+        var leading: CGFloat = 1.75
+        var gap: CGFloat = 12
+        var picture: CGFloat = 320
+        var deep = false
+    }
+
+    private static func cut(_ kind: String) -> Cut {
+        switch kind {
+        case "opening": Cut(body: 18, leading: 2.5, gap: 0)
+        case "talk", "thread", "lesson", "teacher": Cut(title: 24, body: 17, leading: 2, gap: 14, picture: 460, deep: true)
+        case "pick", "cricket": Cut(title: 17.5, body: 16, leading: 1.5, gap: 8, picture: 190)
+        case "painting": Cut(picture: 520)
+        default: Cut()
+        }
+    }
+
+    // For the house's eyes: `--open letter-N` opens on the Nth piece,
+    // `letter-end` on the ending, `letter-KIND` on the first piece of a kind
+    // (`letter-deep` the first long one), `letter-marks` on a pick with its
+    // marks given and the row's second half open.
     var eyes: String?
+
+    private var issue: LetterIssue? { older.flatMap(store.kept) ?? store.issue }
 
     var body: some View {
         ScrollViewReader { proxy in
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                heading
-                    .padding(.top, 14)
-                if let issue = store.issue {
-                    ForEach(issue.pieces) { piece in
-                        VStack(alignment: .leading, spacing: 0) {
-                            if piece.kind != "opening" { ornament }
-                            leaf(piece, in: issue)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    pull
+                    heading
+                        .padding(.top, 18)
+                        .id("head")
+                    if let issue {
+                        ForEach(Array(issue.pieces.enumerated()), id: \.element.id) { n, piece in
+                            VStack(alignment: .leading, spacing: 0) {
+                                if n > 0 { rule(before: piece, after: issue.pieces[n - 1]) }
+                                leaf(piece, in: issue)
+                            }
+                            .id(piece.id)
+                            .onAppear { onScreen[piece.id] = .now; led(issue) }
+                            .onDisappear { settle(piece.id, in: issue); led(issue) }
                         }
-                        .id(piece.id)
-                        .onAppear { onScreen[piece.id] = .now }
-                        .onDisappear { settle(piece.id, in: issue) }
+                        ending(issue, proxy)
+                            .id("end")
+                    } else if store.loaded {
+                        Text("The letter comes in the morning.")
+                            .font(Face.italic(17))
+                            .foregroundStyle(Theme.ink.opacity(0.7))
+                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 30)
                     }
-                    colophon
-                } else if store.loaded {
-                    Text("The letter comes in the morning, when the house is in reach.")
-                        .font(Face.italic(17))
-                        .foregroundStyle(Theme.ink.opacity(0.7))
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 30)
                 }
+                .padding(.horizontal, 28)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 56)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
+            .coordinateSpace(name: "letter")
+            .scrollIndicators(.hidden)
+            // Pulled well down from its head, the letter is put away.
+            .onPreferenceChange(Pull.self) { down in
+                guard down > 84, !closing else { return }
+                closing = true
+                dismiss()
+            }
+            .task(id: issue?.issue) { await arrive(proxy) }
         }
-        .scrollIndicators(.hidden)
-        // The sheet's own handle keeps a clear band; no line runs under it.
-        .padding(.top, 26)
-        .task(id: store.issue?.issue) {
-            guard let word = eyes, word.hasPrefix("letter-"), let n = Int(word.dropFirst(7)),
-                  let pieces = store.issue?.pieces, pieces.indices.contains(n) else { return }
-            try? await Task.sleep(for: .seconds(1.5))
-            proxy.scrollTo(pieces[n].id, anchor: .top)
-        }
-        }
+        .safeAreaInset(edge: .top, spacing: 0) { band }
+        .background(Theme.plaque.ignoresSafeArea())
         .task {
             await store.read()
             Marks.shared.flush()
         }
-        // The letter while it is open, by its number; each piece by its seconds.
-        .task(id: store.issue?.issue) {
-            guard let no = store.issue?.issue else { return }
-            Taps.shared.begin("letter", id: String(no))
-            store.markOpened()
-        }
+        // The clock takes the paper's ink while the letter is open: graphite
+        // on bone by day, bone on lamp black by night, never bone on bone.
+        .onChange(of: scheme, initial: true) { _, now in Clock.dark(now == .light) }
         .onChange(of: phase) { _, now in
             if now != .active { settleAll() }
         }
         .onDisappear {
             settleAll()
             Taps.shared.end("letter")
+            Clock.dark(false)
+        }
+    }
+
+    // His place: the first piece on the screen, kept as it changes, so even
+    // an app ended by the system returns him to it.
+    private func led(_ issue: LetterIssue) {
+        guard keeping else { return }
+        let first = issue.pieces.first { onScreen[$0.id] != nil }?.id
+        guard let first, first != lead else { return }
+        lead = first
+        LetterStore.keep(place: first == issue.pieces.first?.id ? nil : first, in: issue.issue)
+    }
+
+    // The letter opened, or turned to another issue: noted on the ledger,
+    // marked read, and returned to where he was in it.
+    private func arrive(_ proxy: ScrollViewProxy) async {
+        guard let issue else { return }
+        Taps.shared.end("letter")
+        Taps.shared.begin("letter", id: String(issue.issue))
+        store.markOpened(issue.issue)
+        keeping = false
+        if let word = eyes, word.hasPrefix("letter-"), older == nil {
+            try? await Task.sleep(for: .seconds(1.2))
+            let to = String(word.dropFirst(7))
+            if to == "end" {
+                proxy.scrollTo("end", anchor: .bottom)
+            } else if let piece = Self.staged(to, in: issue) {
+                if to == "marks" {
+                    let thing = "\(issue.issue)|\(piece.id)"
+                    for mark in ["more", "keep"] where !Marks.shared.has("letter", thing, mark) {
+                        Marks.shared.toggle("letter", thing, mark, title: piece.title ?? "")
+                    }
+                }
+                proxy.scrollTo(piece.id, anchor: to == "marks" ? .center : .top)
+            }
+        } else if let place = LetterStore.place(in: issue.issue), issue.pieces.contains(where: { $0.id == place }) {
+            // A beat for the page to be laid, then straight there, no ride down.
+            try? await Task.sleep(for: .seconds(0.12))
+            proxy.scrollTo(place, anchor: .top)
+            try? await Task.sleep(for: .seconds(0.3))
+        }
+        lead = nil
+        keeping = true
+    }
+
+    private static func staged(_ word: String, in issue: LetterIssue) -> LetterIssue.Piece? {
+        if let n = Int(word) { return issue.pieces.indices.contains(n) ? issue.pieces[n] : nil }
+        switch word {
+        case "deep": return issue.pieces.first { cut($0.kind).deep }
+        case "marks", "picks": return issue.pieces.first { $0.kind == "pick" }
+        default: return issue.pieces.first { $0.kind == word }
         }
     }
 
@@ -187,8 +317,54 @@ struct LetterView: View {
     }
 
     private func settleAll() {
-        guard let issue = store.issue else { return }
+        guard let issue else { return }
         for id in Array(onScreen.keys) { settle(id, in: issue) }
+    }
+
+    // How far the page's head has been pulled below its place.
+    private struct Pull: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+    }
+
+    private var pull: some View {
+        GeometryReader { g in
+            Color.clear.preference(key: Pull.self, value: g.frame(in: .named("letter")).minY)
+        }
+        .frame(height: 0)
+    }
+
+    // The band over the page: the way back at the left, and quietly at the
+    // right how far along he is. The paper runs up under the clock.
+    private var band: some View {
+        HStack(alignment: .center) {
+            Text("HOME")
+                .font(.system(size: 11, weight: .medium))
+                .tracking(1.6)
+                .foregroundStyle(Theme.gilt)
+                .frame(minWidth: 64, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+                .accessibilityLabel("Back to Home")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("letter close")
+            Spacer()
+            if let along {
+                Text(along)
+                    .font(.system(size: 11, weight: .medium))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.ink.opacity(0.46))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 28)
+        .frame(height: 40)
+        .background(Theme.plaque.ignoresSafeArea(edges: .top))
+    }
+
+    private var along: String? {
+        guard let issue, let lead, let n = issue.pieces.firstIndex(where: { $0.id == lead }), n > 0 else { return nil }
+        return "\(n + 1) OF \(issue.pieces.count)"
     }
 
     // The masthead, as the mail letters it.
@@ -220,30 +396,93 @@ struct LetterView: View {
     }
 
     private var headLine: String {
-        guard let issue = store.issue else { return store.loaded ? "No letter yet" : "Reading the letter" }
+        guard let issue else { return store.loaded ? "No letter yet" : "" }
         return [issue.dateWords, "No. \(issue.issue)"].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
-    private var ornament: some View {
-        Text("\u{00B7}   \u{00B7}   \u{00B7}")
-            .font(Face.roman(20))
-            .foregroundStyle(Theme.gilt)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 28)
-            .padding(.bottom, 26)
-            .accessibilityHidden(true)
+    // Between two pieces. Around a long piece or a painting, the gilt
+    // ornament with room; between two short ones, a hairline, so a run of
+    // picks reads as a column and not as a ceremony each.
+    @ViewBuilder private func rule(before piece: LetterIssue.Piece, after last: LetterIssue.Piece) -> some View {
+        let grand = [piece, last].contains { Self.cut($0.kind).deep || $0.kind == "painting" || $0.kind == "opening" }
+        if grand {
+            Text("\u{00B7}   \u{00B7}   \u{00B7}")
+                .font(Face.roman(20))
+                .foregroundStyle(Theme.gilt)
+                .frame(maxWidth: .infinity)
+                .padding(.top, last.kind == "opening" ? 22 : 14)
+                .padding(.bottom, 22)
+                .accessibilityHidden(true)
+        } else {
+            Rectangle()
+                .fill(Theme.gilt.opacity(0.32))
+                .frame(height: 0.5)
+                .padding(.top, 2)
+                .padding(.bottom, 18)
+                .accessibilityHidden(true)
+        }
     }
 
-    private var colophon: some View {
-        VStack(spacing: 16) {
+    // The letter's end: the colophon, the road to the letter before (and
+    // back to the newest), and the way home, all clear of the phone's foot.
+    private func ending(_ issue: LetterIssue, _ proxy: ScrollViewProxy) -> some View {
+        let before = store.past.first { $0 < issue.issue }
+        let newest = store.issue.flatMap { $0.issue > issue.issue ? $0.issue : nil }
+        return VStack(spacing: 0) {
             Rectangle().fill(Theme.gilt).frame(width: 72, height: 1)
             Text("a letter from chintan")
                 .font(.system(size: 11, weight: .medium))
                 .tracking(1.2)
                 .foregroundStyle(Theme.ink.opacity(0.5))
+                .padding(.top, 16)
+                .padding(.bottom, 26)
+            if let newest { turn("The newest letter", to: newest, proxy) }
+            if let before { turn("The letter before", to: before, proxy) }
+            Text("HOME")
+                .font(.system(size: 11, weight: .medium))
+                .tracking(1.6)
+                .foregroundStyle(Theme.gilt)
+                .frame(minWidth: 120, minHeight: 48)
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+                .accessibilityLabel("Back to Home")
+                .accessibilityAddTraits(.isButton)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 44)
+        .padding(.top, 40)
+        .padding(.bottom, 72)
+        // Read to its end, the issue opens from its head the next time.
+        .onAppear {
+            guard keeping else { return }
+            keeping = false
+            LetterStore.keep(place: nil, in: issue.issue)
+        }
+    }
+
+    private func turn(_ name: String, to no: Int, _ proxy: ScrollViewProxy) -> some View {
+        let other = store.kept(no)
+        return VStack(spacing: 5) {
+            Text(name.uppercased())
+                .font(.system(size: 11, weight: .medium))
+                .tracking(1.6)
+                .foregroundStyle(Theme.gilt)
+            Text(["No. \(no)", other?.subject].compactMap { $0 }.joined(separator: " \u{00B7} ").plainDashes)
+                .font(Face.italic(15, .callout))
+                .foregroundStyle(Theme.ink.opacity(0.78))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .padding(.bottom, 14)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            settleAll()
+            onScreen = [:]
+            older = no == store.issue?.issue ? nil : no
+            proxy.scrollTo("head", anchor: .top)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     private func kicker(_ text: String) -> some View {
@@ -259,33 +498,42 @@ struct LetterView: View {
         openURL(url)
     }
 
+    // A long piece says how long, once it is two minutes or more.
+    private static func minutes(_ piece: LetterIssue.Piece) -> String? {
+        let text = (piece.body ?? []) + (piece.points ?? []) + (piece.quotes ?? []) + [piece.why ?? ""]
+        let words = text.reduce(0) { $0 + $1.split(separator: " ").count }
+        let minutes = Int((Double(words) / 220).rounded())
+        return minutes >= 2 ? "\(minutes) minutes" : nil
+    }
+
     @ViewBuilder
     private func leaf(_ piece: LetterIssue.Piece, in issue: LetterIssue) -> some View {
         let centred = piece.kind == "painting"
+        let cut = Self.cut(piece.kind)
         VStack(alignment: centred ? .center : .leading, spacing: 0) {
-            if let image = piece.image, let url = URL(string: image) {
-                AsyncImage(url: url) { phase in
-                    if let picture = phase.image {
-                        picture.resizable().scaledToFit()
-                    } else {
-                        Rectangle().fill(Theme.ink.opacity(0.06)).frame(height: 220)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                .padding(.bottom, 14)
-                .onTapGesture { if let first = piece.links?.first { open(first, of: piece, in: issue) } }
-                .accessibilityHidden(true)
+            if let image = piece.image, !image.isEmpty {
+                LetterPicture(address: image, most: cut.picture)
+                    .padding(.bottom, 14)
+                    .onTapGesture { if let first = piece.links?.first { open(first, of: piece, in: issue) } }
             }
             if let word = piece.kicker, !word.isEmpty {
-                kicker(word)
-                    .padding(.bottom, 10)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    kicker(word)
+                    if cut.deep, let long = Self.minutes(piece) {
+                        Text("\u{00B7}  " + long.uppercased())
+                            .font(.system(size: 11, weight: .medium))
+                            .tracking(1.6)
+                            .foregroundStyle(Theme.ink.opacity(0.46))
+                    }
+                }
+                .padding(.bottom, cut.deep ? 10 : 7)
             }
             if let title = piece.title, !title.isEmpty {
                 Group {
                     if centred {
                         Text(title.plainDashes).font(Face.italic(14.5, .callout)).foregroundStyle(Theme.ink.opacity(0.7))
                     } else {
-                        Text(title.plainDashes).font(Face.bold(piece.kind == "talk" ? 23 : 19)).foregroundStyle(Theme.ink)
+                        Text(title.plainDashes).font(Face.bold(cut.title)).foregroundStyle(Theme.ink)
                     }
                 }
                 .lineSpacing(2)
@@ -305,15 +553,15 @@ struct LetterView: View {
             }
             ForEach(Array((piece.body ?? []).enumerated()), id: \.offset) { _, text in
                 Text(text.plainDashes)
-                    .font(Face.roman(piece.kind == "opening" ? 18 : 16.5))
+                    .font(Face.roman(cut.body))
                     .foregroundStyle(Theme.ink)
-                    .lineSpacing(piece.kind == "opening" ? 6 : 5)
+                    .lineSpacing(cut.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, piece.kind == "opening" ? 0 : 14)
+                    .padding(.top, cut.gap)
             }
             if let points = piece.points, !points.isEmpty {
                 kicker("Worth knowing")
-                    .padding(.top, 24)
+                    .padding(.top, 22)
                 ForEach(Array(points.enumerated()), id: \.offset) { n, text in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text("\(n + 1)")
@@ -323,63 +571,60 @@ struct LetterView: View {
                         Text(text.plainDashes)
                             .font(Face.roman(16))
                             .foregroundStyle(Theme.ink)
-                            .lineSpacing(6)
+                            .lineSpacing(1.75)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.top, 12)
+                    .padding(.top, 10)
                 }
             }
             ForEach(Array((piece.quotes ?? []).enumerated()), id: \.offset) { _, text in
                 Text("\u{201C}" + text.plainDashes + "\u{201D}")
                     .font(Face.italic(16))
                     .foregroundStyle(Theme.ink.opacity(0.82))
-                    .lineSpacing(6)
+                    .lineSpacing(1.75)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 16)
                     .padding(.vertical, 2)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.gilt).frame(width: 2) }
-                    .padding(.top, 18)
+                    .padding(.top, 16)
             }
             if let why = piece.why, !why.isEmpty {
                 kicker("For you")
-                    .padding(.top, 26)
+                    .padding(.top, 22)
                 Text(why.plainDashes)
                     .font(Face.roman(16.5))
                     .foregroundStyle(Theme.ink)
-                    .lineSpacing(6)
+                    .lineSpacing(1.75)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-            }
-            if let links = piece.links, !links.isEmpty, !centred {
-                HStack(spacing: 22) {
-                    ForEach(Array(links.enumerated()), id: \.offset) { _, link in
-                        Button {
-                            open(link, of: piece, in: issue)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(link.label.uppercased())
-                                    .font(.system(size: 11, weight: .medium))
-                                    .tracking(1.6)
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 8, weight: .semibold))
-                            }
-                            .foregroundStyle(Theme.gilt)
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.top, 12)
+                    .padding(.top, 8)
             }
         }
         .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
-        // His marks on the piece, quiet until touched; the opening is the letter's own voice.
+        // His marks on the piece, and on the same line the piece's way out;
+        // the opening is the letter's own voice and takes none.
         if piece.kind != "opening" {
             MarkRow(surface: "letter", thing: "\(issue.issue)|\(piece.id)",
-                    title: piece.title ?? piece.kicker ?? piece.kind, url: piece.links?.first?.url ?? "")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 6)
+                    title: piece.title ?? piece.kicker ?? piece.kind, url: piece.links?.first?.url ?? "") {
+                if !centred { ways(piece, in: issue) }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    // A piece's links, lettered at the far end of its mark row.
+    private func ways(_ piece: LetterIssue.Piece, in issue: LetterIssue) -> some View {
+        HStack(spacing: 18) {
+            ForEach(Array((piece.links ?? []).prefix(2).enumerated()), id: \.offset) { _, link in
+                Text(link.label.uppercased() + " \u{2197}")
+                    .font(.system(size: 11, weight: .medium))
+                    .tracking(1.6)
+                    .foregroundStyle(Theme.gilt)
+                    .lineLimit(1)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .onTapGesture { open(link, of: piece, in: issue) }
+                    .accessibilityAddTraits(.isLink)
+            }
         }
     }
 }
