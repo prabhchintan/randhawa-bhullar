@@ -1,18 +1,24 @@
 # The house's eyes on chintan, the private app: build for the simulator on
-# yantar, photograph every tab in light and dark against the real house
-# (Chintan/scripts/see.sh), and hand the pictures back as an artifact.
+# yantar, photograph the fixed set of plates in light and dark against a
+# stand-in house of frozen bodies (Chintan/scripts/see.sh), and hand the
+# pictures back as an artifact. Then the Mac wall is built, and only built,
+# so one run says whether both still compile.
 name: screens
 
 on:
   workflow_dispatch:
     inputs:
       tabs:
-        description: "the looks to take, as see.sh names them (empty: every tab)"
+        description: "the looks to take, as see.sh names them (empty: the fixed set of plates)"
         default: ""
         type: string
       widget:
         description: "the widgets instead: the gallery at each size and one standing (widget.sh)"
         default: false
+        type: boolean
+      mac:
+        description: "build the Mac wall too (build only, nothing opened or installed)"
+        default: true
         type: boolean
 
 concurrency:
@@ -22,7 +28,7 @@ concurrency:
 jobs:
   screens:
     runs-on: [self-hosted, macOS, yantar]
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,8 +47,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: screens
-          path: ${{ runner.temp }}/shots/*.png
+          path: |
+            ${{ runner.temp }}/shots/*.png
+            ${{ runner.temp }}/shots/*.asked
+            ${{ runner.temp }}/shots/kept.txt
           retention-days: 3
+      - name: The Mac wall builds
+        if: ${{ always() && inputs.mac && !inputs.widget }}
+        run: |
+          bash Chintan/scripts/wall.sh --build "$RUNNER_TEMP/wall" || {
+            grep -E "error:" "$RUNNER_TEMP/wall/build.log" | sed "s#$PWD/##" | sort -u | head -150
+            exit 1
+          }
       - name: Sweep
         if: always()
-        run: rm -rf "$RUNNER_TEMP/shots"
+        run: rm -rf "$RUNNER_TEMP/shots" "$RUNNER_TEMP/wall"

@@ -1,0 +1,152 @@
+{
+ "visitors": [
+  {
+   "id": "fixture-01",
+   "place": "Coimbra, PT",
+   "country": "PT",
+   "network": "",
+   "kind": "mobile",
+   "device": "iPhone iOS",
+   "first": 1796828400,
+   "last": 1798086900,
+   "visits": 2,
+   "pages": 6,
+   "seconds": 61,
+   "returning": true,
+   "source": "direct",
+   "read": [
+    "/",
+    "/work"
+   ],
+   "masked": false,
+   "realRegion": null,
+   "languages": null,
+   "sessions": [
+    "fixture-s01"
+   ]
+  },
+  {
+   "id": "fixture-02",
+   "place": "Tucson, Arizona",
+   "country": "US",
+   "network": "",
+   "kind": "mobile",
+   "device": "iPhone iOS",
+   "first": 1798053738,
+   "last": 1798053900,
+   "visits": 1,
+   "pages": 3,
+   "seconds": 162,
+   "returning": false,
+   "source": "google",
+   "read": [
+    "/",
+    "/about"
+   ],
+   "masked": false,
+   "realRegion": null,
+   "languages": null,
+   "sessions": [
+    "fixture-s02"
+   ]
+  },
+  {
+   "id": "fixture-03",
+   "place": "Dayton, Ohio",
+   "country": "US",
+   "network": "",
+   "kind": "an office",
+   "device": "Desktop Windows",
+   "first": 1797605006,
+   "last": 1797605280,
+   "visits": 1,
+   "pages": 3,
+   "seconds": 274,
+   "returning": false,
+   "source": "linkedin",
+   "read": [
+    "/resume",
+    "/"
+   ],
+   "masked": false,
+   "realRegion": null,
+   "languages": null,
+   "sessions": [
+    "fixture-s03"
+   ]
+  },
+  {
+   "id": "fixture-04",
+   "place": "Vilnius, LT",
+   "country": "LT",
+   "network": "",
+   "kind": "home",
+   "device": "Desktop macOS",
+   "first": 1796130000,
+   "last": 1797407700,
+   "visits": 3,
+   "pages": 13,
+   "seconds": 208,
+   "returning": true,
+   "source": "direct",
+   "read": [
+    "/",
+    "/writing"
+   ],
+   "masked": false,
+   "realRegion": null,
+   "languages": null,
+   "sessions": [
+    "fixture-s04"
+   ]
+  },
+  {
+   "id": "fixture-05",
+   "place": "Boise, Idaho",
+   "country": "US",
+   "network": "",
+   "kind": "mobile",
+   "device": "iPhone iOS",
+   "first": 1797015802,
+   "last": 1797018240,
+   "visits": 1,
+   "pages": 3,
+   "seconds": 2438,
+   "returning": false,
+   "source": "direct",
+   "read": [
+    "/"
+   ],
+   "masked": false,
+   "realRegion": null,
+   "languages": null,
+   "sessions": [
+    "fixture-s05"
+   ]
+  },
+  {
+   "id": "fixture-06",
+   "place": "Salamanca, ES",
+   "country": "ES",
+   "network": "",
+   "kind": "mobile",
+   "device": "Android",
+   "first": 1796942331,
+   "last": 1796942340,
+   "visits": 1,
+   "pages": 2,
+   "seconds": 9,
+   "returning": false,
+   "source": "google",
+   "read": [
+    "/"
+   ],
+   "masked": false,
+   "realRegion": null,
+   "languages": null,
+   "sessions": [
+    "fixture-s06"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,158 @@
+{
+ "issue": 65,
+ "date": "2026-12-25",
+ "date_words": "Friday, December 25",
+ "subject": "The clockmaker and the longitude",
+ "pieces": [
+  {
+   "id": "opening",
+   "kind": "opening",
+   "body": [
+    "Good morning. A carpenter's son built a clock that kept time at sea, and it took him forty years to be believed. That, a page of birds, and four short things for the day."
+   ]
+  },
+  {
+   "id": "painting",
+   "kind": "painting",
+   "image": "HOUSE/v1/paintings/cma-152832.mirror.jpg",
+   "title": "River Landscape",
+   "meta": "THE CLEVELAND MUSEUM OF ART, OPEN ACCESS",
+   "links": [
+    {
+     "label": "The museum",
+     "url": "https://www.clevelandart.org/art/collection/search"
+    }
+   ]
+  },
+  {
+   "id": "talk-1",
+   "kind": "talk",
+   "kicker": "A talk",
+   "title": "How a clock found the longitude",
+   "meta": "A lecture on John Harrison's sea clocks, 58 minutes",
+   "image": "HOUSE/fx/wide.png",
+   "body": [
+    "A ship at sea in 1714 could find its latitude from the sun at noon and nothing more. East and west were a guess, and the guess killed crews: a fleet struck the rocks off Scilly in fog because its navigators believed themselves many miles from them.",
+    "Parliament offered a prize the size of a fortune for a way to know the longitude within half a degree. The astronomers looked up, at the moon against the stars. John Harrison, a carpenter from Lincolnshire who had taught himself clockwork, looked at the problem as one of time: carry the hour of the home port with you, compare it with local noon, and every four minutes of difference is one degree.",
+    "The trouble was that no clock kept its rate on a rolling deck, through heat, cold and damp. Harrison spent five years on the first sea clock and nineteen on the third before he saw that the answer was small: a watch, five inches across, with a fast heavy balance that a ship's motion could hardly disturb.",
+    "On its trial to Jamaica the watch lost five seconds in eighty one days. The board that held the prize asked for another trial, then another, then for the watch to be taken apart before witnesses. He was paid in full only at eighty, after the king tested one himself.",
+    "The speaker's point is not the injustice. It is that the board could not see a clock as an answer to a question it had filed under astronomy, and that Harrison, for his part, never stopped improving a thing that already worked."
+   ],
+   "points": [
+    "Four minutes of time is one degree of longitude.",
+    "The fourth timekeeper is a watch, not a clock, and that was the insight.",
+    "The rival method, by the moon, also worked, and both were used for a century."
+   ],
+   "quotes": [
+    "I think I may make bold to say that there is neither any other mechanical or mathematical thing in the world that is more beautiful."
+   ],
+   "why": "The same pattern as last week's note on the telegraph: the answer came from outside the field that owned the question.",
+   "links": [
+    {
+     "label": "Watch",
+     "url": "https://example.org/talks/longitude"
+    },
+    {
+     "label": "Notes",
+     "url": "https://example.org/talks/longitude/notes"
+    }
+   ]
+  },
+  {
+   "id": "lesson-1",
+   "kind": "lesson",
+   "kicker": "A lesson",
+   "title": "Why sourdough rises slower in winter",
+   "meta": "From a baker's question and answer hour",
+   "image": "HOUSE/fx/white.png",
+   "body": [
+    "Yeast and the bacteria that sour the dough both slow as the kitchen cools, but not at the same pace. Below about 20 degrees the yeast falls behind first, so a winter loaf is sourer and flatter unless it is given hours more.",
+    "The diagram shows the two curves. The baker's fix is not more starter but a warmer corner: an oven with only its lamp on holds near 26 degrees."
+   ],
+   "links": [
+    {
+     "label": "Read",
+     "url": "https://example.org/lessons/sourdough"
+    }
+   ]
+  },
+  {
+   "id": "pick-1",
+   "kind": "pick",
+   "kicker": "Worth a look",
+   "title": "A map of every lighthouse in Scotland",
+   "body": [
+    "Each drawn with its own flash pattern, timed as a keeper would count it. Two minutes, and better with the sound off."
+   ],
+   "links": [
+    {
+     "label": "Open",
+     "url": "https://example.org/lighthouses"
+    }
+   ]
+  },
+  {
+   "id": "pick-2",
+   "kind": "pick",
+   "kicker": "Worth a look",
+   "title": "The oldest known recipe for ink",
+   "body": [
+    "Lamp soot, gum and water, written down in Egypt and still how a stick of ink is made."
+   ],
+   "links": [
+    {
+     "label": "Open",
+     "url": "https://example.org/ink"
+    }
+   ]
+  },
+  {
+   "id": "pick-3",
+   "kind": "pick",
+   "kicker": "Worth a look",
+   "title": "How a pencil is graded",
+   "body": [
+    "H for hard, B for black, and F because one maker thought a fine point deserved a letter of its own."
+   ],
+   "links": [
+    {
+     "label": "Open",
+     "url": "https://example.org/pencils"
+    }
+   ]
+  },
+  {
+   "id": "pick-4",
+   "kind": "pick",
+   "kicker": "Worth a look",
+   "title": "Why bridges hum in wind",
+   "body": [
+    "A short film of one cable and the vortices that leave it, first one side, then the other."
+   ],
+   "links": [
+    {
+     "label": "Open",
+     "url": "https://example.org/bridges"
+    }
+   ]
+  },
+  {
+   "id": "cricket",
+   "kind": "cricket",
+   "kicker": "Cricket",
+   "title": "The village eleven won by two wickets",
+   "body": [
+    "Chasing 164 on a slow pitch, with the last pair in for eleven overs."
+   ]
+  },
+  {
+   "id": "house",
+   "kind": "house",
+   "kicker": "The house",
+   "title": "Nothing waits on you",
+   "body": [
+    "The ferns were watered and the library books are by the door."
+   ]
+  }
+ ]
+}

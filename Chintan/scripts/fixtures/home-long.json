@@ -1,0 +1,43 @@
+{
+ "v": 1,
+ "date": "2026-12-25",
+ "date_words": "Friday, December 25",
+ "line": {
+  "kicker": "SUBRAHMANYAN CHANDRASEKHAR, ON THE CENTENARY OF THE RAMANUJAN LETTERS",
+  "text": "The simple is the seal of the true, and beauty is the splendour of truth, which is why a physicist who has worked a lifetime on one star may still be surprised by what the equations had been saying all along",
+  "kind": "lesson",
+  "ref": {
+   "kind": "lesson",
+   "kicker": "Subrahmanyan Chandrasekhar, on the centenary of the Ramanujan letters",
+   "text": "The simple is the seal of the true, and beauty is the splendour of truth, which is why a physicist who has worked a lifetime on one star may still be surprised by what the equations had been saying all along",
+   "more": "The simple is the seal of the true.",
+   "id": "fixture.lesson.1"
+  }
+ },
+ "rows": [
+  {
+   "key": "letter",
+   "label": "LETTER",
+   "title": "No. 65",
+   "sub": "Why the Greeks mattered more for their abstraction than for any single theorem they proved",
+   "issue": 65,
+   "date": "2026-12-25"
+  },
+  {
+   "key": "visitors",
+   "label": "VISITORS",
+   "title": "3 since Wednesday",
+   "sub": "Thiruvananthapuram, back again \u00b7 Rancho Santa Margarita, California, back again",
+   "newest": 1798200300,
+   "count": 3
+  },
+  {
+   "key": "today",
+   "label": "TODAY",
+   "title": "Wolfram, a new talk",
+   "sub": "History of Science and Technology Q&A for Kids and Others, with the Informal History of Physics, 2 hours 14 minutes",
+   "kind": "talk",
+   "url": "https://www.youtube.com/watch?v=FIXTURE0001"
+  }
+ ]
+}

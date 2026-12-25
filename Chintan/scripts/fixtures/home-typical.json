@@ -1,0 +1,42 @@
+{
+ "v": 1,
+ "date": "2026-12-25",
+ "date_words": "Friday, December 25",
+ "line": {
+  "kicker": "PAUL BARAN, 1926 TO 2011",
+  "text": "A network with no centre survives the loss of any part",
+  "kind": "teacher",
+  "ref": {
+   "kind": "teacher",
+   "kicker": "Paul Baran, 1926 to 2011",
+   "text": "A network with no centre survives the loss of any part",
+   "more": "A network with no centre survives the loss of any part. He drew it in 1964, for a telephone system meant to outlast an attack, and the packets he proposed carry this line to you.",
+   "id": "baran"
+  }
+ },
+ "rows": [
+  {
+   "key": "letter",
+   "label": "LETTER",
+   "title": "No. 65",
+   "sub": "The clockmaker and the longitude",
+   "issue": 65,
+   "date": "2026-12-25"
+  },
+  {
+   "key": "visitors",
+   "label": "VISITORS",
+   "title": "2 since Wednesday",
+   "sub": "Coimbra, back again \u00b7 Tucson, Arizona",
+   "newest": 1798086900,
+   "count": 2
+  },
+  {
+   "key": "today",
+   "label": "TODAY",
+   "title": "Return the library books",
+   "sub": "Due back at the desk by six",
+   "kind": "due"
+  }
+ ]
+}

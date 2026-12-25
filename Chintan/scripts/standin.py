@@ -1,72 +1,112 @@
-"""A stand-in for the house's say door, for the eyes alone (see.sh study@hawa).
+"""A stand-in for the house, for the eyes alone (see.sh).
 
-The eyes once said their word to the real hawa on every look, and hawa saw
-the copies. Now a word said by the eyes reaches this instead: POST /v1/say
-answers 202 with an id, GET /v1/say/ID answers 202 for six seconds, then a
-reply. Every request is written to LOG, one line each, so a look can count
-how many words reached the house. Anything else answers 404, and the app
-falls back on what the phone holds.
+The plates of the app are taken against this, never the real house, so a
+plate reads the same whenever it is taken and nothing of anyone's life is
+ever in one. Every body is a frozen one from scripts/fixtures: invented
+people, an invented letter, and three open-access paintings (one of middle
+tone, one pale, one dark). Every request is written to LOG, one line each,
+so a look can count what the app asked.
 
-It keeps a board too, of invented things (see.sh board@back): GET /v1/board
-serves four, and once a file LOG.gone exists, three, the first taken as if
-done elsewhere, so a look sees a thing leave the phone on its return.
+What it serves, and the small files beside LOG that steer it between
+launches without a restart:
 
-And a queue of invented decisions (see.sh board@faisla...): GET /v1/faisla
-serves the shapes named in LOG.faisla, in order (say "haan chon raay"), none
-when the file is missing; POST /v1/faisla/answer takes one off, or refuses
-with the door's 422 while LOG.refuse exists. The evidence is the app's own
-icon, so no picture of anyone's life is ever served.
+    GET /v1/home            home-NAME.json, NAME from LOG.home (typical, long,
+                            empty); the lead painting from LOG.lead (an id on
+                            the shelf); an ETag, and 304 when it is sent back.
+                            404 while LOG.nohome exists, so the app is seen
+                            on the house's older doors.
+    GET /v1/paintings       the shelf, the lead first; /v1/paintings/ID.FIT.jpg
+    GET /v1/letter          the letter, its number from LOG.issue (65)
+    GET /fx/white.png       a drawing on a white ground, made here
+    GET /fx/wide.png        a wide dark picture, made here
+    GET /v1/visitors        the book; empty while LOG.nobody exists
+    GET /v1/visitors/ID     one person, with invented visits
+    GET /v1/board           four invented things (the older doors' Home)
+    GET /v1/health          ok
+    POST anything           200, and the body kept in LOG
+
+The hours in the book are moved so the newest visit is always a few hours
+old. Anything else answers 404, and the app falls back on what it holds.
 
     python3 -I standin.py PORT LOG
 """
 import datetime
+import hashlib
 import json
 import os
+import re
+import struct
 import sys
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = sys.argv[2]
-born = {}
-answered = set()
-ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Chintan",
-                    "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+# When the fixtures were frozen; every hour in them is moved from here to now.
+FROZEN = 1798205400
 
 
-def faisla():
-    day = datetime.date.today()
-    asked = day.isoformat() + "T09:00"
-    shapes = {
-        "haan": {"id": "f-eyes-haan", "shape": "haan", "title": "Renew the paper",
-                 "question": "Keep the weekend paper for another year at the same price?",
-                 "options": [], "house": "no", "evidence": [],
-                 "due": (day + datetime.timedelta(days=3)).isoformat(), "default": "lapses"},
-        "chon": {"id": "f-eyes-chon", "shape": "chon", "title": "The gutters",
-                 "question": "Which morning should the gutters be cleared?",
-                 "options": [
-                     {"key": "saturday", "label": "Saturday", "case": "dry all day, the ladder free"},
-                     {"key": "sunday", "label": "Sunday", "case": "after the rain, the leaves heavier"},
-                     {"key": "none", "label": "None of these", "case": "the house asks again with better days"}],
-                 "house": "saturday",
-                 "evidence": [{"url": "/v1/faisla/f-eyes-chon/evidence/0", "kind": "image", "caption": "The forecast"},
-                              {"url": "/v1/faisla/f-eyes-chon/evidence/1", "kind": "file", "caption": "Last year's note"}],
-                 "due": None, "default": "nothing changes until he answers"},
-        "raay": {"id": "f-eyes-raay", "shape": "raay", "title": "The north bed",
-                 "question": "What should grow in the north bed this spring?",
-                 "options": [], "house": None, "evidence": [], "due": None,
-                 "default": "the bed rests a season"},
-    }
+def said(name, default=""):
     try:
-        names = open(LOG + ".faisla").read().split()
+        return open(LOG + "." + name).read().strip() or default
     except OSError:
-        names = []
-    items = []
-    for n, name in enumerate(names, 1):
-        item = dict(shapes[name], asked=asked, by="eyes", status="open", decision=None,
-                    comment=None, decided_at=None, via=None, n=n)
-        if item["id"] not in answered:
-            items.append(item)
-    return items
+        return default
+
+
+def fixture(name):
+    with open(os.path.join(FIX, name)) as f:
+        return json.load(f)
+
+
+def shelf():
+    works = fixture("paintings.json")["paintings"]
+    lead = said("lead")
+    return sorted(works, key=lambda p: p.get("id") != lead) if lead else works
+
+
+def home():
+    name = said("home", "typical")
+    body = fixture(f"home-{name}.json")
+    body["painting"] = dict(shelf()[0])
+    if name == "long":
+        body["painting"]["title"] += ", the page with the parrot who keeps the merchant's wife at home by telling her stories"
+    moved = int(time.time()) - FROZEN
+    for row in body.get("rows", []):
+        if "newest" in row:
+            row["newest"] += moved
+    return body
+
+
+def book():
+    if os.path.exists(LOG + ".nobody"):
+        return []
+    moved = int(time.time()) - FROZEN
+    people = fixture("visitors.json")["visitors"]
+    for p in people:
+        p["first"] += moved
+        p["last"] += moved
+    return people
+
+
+def person(pid):
+    for p in book():
+        if p["id"] != pid:
+            continue
+        pages = [("/", "The front page"), ("/work", "Work"), ("/writing/on-maps", "On maps"),
+                 ("/about", "About"), ("/writing", "Writing")]
+        visits = []
+        for n in range(p["visits"]):
+            at = p["last"] - n * 6 * 86400 - 1200 * n
+            steps = [{"page": page, "title": title, "seconds": 20 + 37 * ((n + k) % 4)}
+                     for k, (page, title) in enumerate(pages[: 2 + (n + p["pages"]) % 3])]
+            visits.append({"id": f"{pid}-v{n}", "at": at, "seconds": sum(s["seconds"] for s in steps),
+                           "pages": len(steps), "source": p["source"], "referrer": None,
+                           "device": p["device"], "place": p["place"], "network": p["network"],
+                           "scroll": 40 + 20 * (n % 3), "steps": steps,
+                           "links": ["https://example.org/a-paper"] if n == 0 else []})
+        return dict(p, visitList=visits)
+    return None
 
 
 def board():
@@ -78,9 +118,53 @@ def board():
         f"- [ ] Post the birthday card, so it lands by the weekend \U0001F4C5 {on(1)}",
         f"- [ ] Sharpen the kitchen knives \U0001F4C5 {on(9)}",
     ]
-    if os.path.exists(LOG + ".gone"):
-        things = things[1:]
     return "OPEN\n" + "\n".join(things) + "\n"
+
+
+def png(width, height, colour):
+    """A picture made here, one pixel at a time: colour(x, y) gives (r, g, b)."""
+    rows = b"".join(b"\x00" + bytes(c for x in range(width) for c in colour(x, y)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+
+
+def white(x, y):
+    # Two curves and their axes, in graphite on white, as a diagram comes.
+    w, h = 480, 300
+    ink, gold = (52, 50, 48), (170, 130, 60)
+    if (x in (40, 41) and 30 <= y <= 260) or (y in (259, 260) and 40 <= x <= 450):
+        return ink
+    if 42 <= x <= 450:
+        t = (x - 42) / 408
+        if abs(y - (250 - 200 * t * t)) < 2:
+            return ink
+        if abs(y - (250 - 150 * t ** 0.5)) < 2:
+            return gold
+    return (255, 255, 255)
+
+
+def wide(x, y):
+    # A night sea and a low horizon: a wide dark picture.
+    w, h = 640, 270
+    if y < 150:
+        k = y / 150
+        return (int(18 + 60 * k), int(26 + 58 * k), int(52 + 50 * k))
+    k = (y - 150) / 120
+    wave = 10 if (x + 3 * y) % 37 < 3 else 0
+    return (int(14 + 16 * (1 - k)) + wave, int(30 + 24 * (1 - k)) + wave, int(46 + 28 * (1 - k)) + wave)
+
+
+PICTURES = {}
+
+
+def picture(name):
+    if name not in PICTURES:
+        PICTURES[name] = png(480, 300, white) if name == "white" else png(640, 270, wide)
+    return PICTURES[name]
 
 
 class Door(BaseHTTPRequestHandler):
@@ -91,52 +175,57 @@ class Door(BaseHTTPRequestHandler):
         with open(LOG, "a") as f:
             f.write(f"{time.time():.1f} {self.command} {self.path} {body.decode(errors='replace')}\n")
 
-    def answer(self, code, obj):
-        data = json.dumps(obj).encode()
+    def send(self, code, data=b"", kind="application/json", tag=None):
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
+        if tag:
+            self.send_header("ETag", tag)
         self.end_headers()
         self.wfile.write(data)
+
+    def answer(self, code, obj):
+        self.send(code, json.dumps(obj).encode())
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.note(body)
-        if self.path == "/v1/say":
-            sid = "standin-%d" % (len(born) + 1)
-            born[sid] = time.time()
-            return self.answer(202, {"id": sid})
-        if self.path == "/v1/faisla/answer":
-            asked = json.loads(body or b"{}")
-            if not asked.get("id"):
-                return self.answer(400, {"error": "no id"})
-            if os.path.exists(LOG + ".refuse"):
-                return self.answer(422, {"error": "already decided, from the Mac, a minute ago"})
-            answered.add(asked["id"])
-            return self.answer(200, {"ok": True, "decided": asked.get("decision")})
-        self.answer(404, {})
+        self.answer(200, {"ok": True})
 
     def do_GET(self):
         self.note()
-        if self.path == "/v1/board":
-            return self.answer(200, {"text": board()})
-        if self.path == "/v1/faisla":
-            items = faisla()
-            return self.answer(200, {"faisla": items, "count": len(items)})
-        if self.path.startswith("/v1/faisla/") and "/evidence/" in self.path:
-            data = open(ICON, "rb").read()
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            return self.wfile.write(data)
-        if self.path.startswith("/v1/say/"):
-            sid = self.path.rsplit("/", 1)[1]
-            if sid not in born:
+        path = self.path.split("?")[0]
+        if path == "/v1/health":
+            return self.answer(200, {"ok": True})
+        if path == "/v1/home":
+            if os.path.exists(LOG + ".nohome"):
                 return self.answer(404, {})
-            if time.time() - born[sid] < 6:
-                return self.answer(202, {"id": sid})
-            return self.answer(200, {"reply": "Gravity, mostly, and a buttered side that is heavier."})
+            data = json.dumps(home(), sort_keys=True).encode()
+            tag = '"' + hashlib.sha1(data).hexdigest()[:16] + '"'
+            if self.headers.get("If-None-Match") == tag:
+                return self.send(304, tag=tag)
+            return self.send(200, data, tag=tag)
+        if path == "/v1/paintings":
+            return self.answer(200, {"paintings": shelf()})
+        if re.fullmatch(r"/v1/paintings/[A-Za-z0-9.-]+\.jpg", path):
+            file = os.path.join(FIX, os.path.basename(path))
+            if not os.path.isfile(file):
+                return self.answer(404, {})
+            with open(file, "rb") as f:
+                return self.send(200, f.read(), "image/jpeg")
+        if path == "/v1/letter":
+            house = "http://" + self.headers.get("Host", "127.0.0.1")
+            text = json.dumps(dict(fixture("letter.json"), issue=int(said("issue", "65"))))
+            return self.send(200, text.replace("HOUSE/", house + "/").encode())
+        if path in ("/fx/white.png", "/fx/wide.png"):
+            return self.send(200, picture(path[4:-4]), "image/png")
+        if path == "/v1/visitors":
+            return self.answer(200, {"visitors": book()})
+        if path.startswith("/v1/visitors/"):
+            one = person(path.rsplit("/", 1)[1])
+            return self.answer(200, {"visitor": one}) if one else self.answer(404, {})
+        if path == "/v1/board":
+            return self.answer(200, {"text": board()})
         self.answer(404, {})
 
 
