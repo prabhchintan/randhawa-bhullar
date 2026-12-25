@@ -1,15 +1,17 @@
 import SwiftUI
 import WidgetKit
 
-// The house address, typed once and kept in the Keychain, a health check
-// that says plainly whether the house is home, and where he is. Hung on the
-// day's painting like the guest book: each room named on a smoked mount, what
-// it holds on a plaque, the picture seen around them.
+// Settings, on the letter's own paper: one calm ground, bone by day and
+// lamp black by night, each room named in gilt small capitals over a
+// hairline. First where the house is, typed once and kept in the Keychain,
+// with a plain way to see that it answers; then what the phone tells the
+// house, each his to begin and to stop; then the colophon.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address: String = Keychain.loadHouseAddress() ?? ""
     @State private var status: String?
     @State private var checking = false
+    @FocusState private var typing: Bool
 
     private var typed: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -18,55 +20,71 @@ struct SettingsView: View {
             head
             ScrollViewReader { reader in
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 26) {
                     SettingsRoom("The house") {
-                        HStack(alignment: .firstTextBaseline, spacing: 16) {
-                            TextField("The house\u{2019}s address", text: $address)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("The house\u{2019}s address")
+                                .font(.system(.footnote, design: .serif))
+                                .foregroundStyle(Theme.ink.opacity(0.74))
+                            TextField("", text: $address, prompt: Text("as the house gave it").foregroundStyle(Theme.ink.opacity(0.4)))
+                                .font(.system(.body, design: .serif))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .keyboardType(.URL)
+                                .submitLabel(.done)
+                                .focused($typing)
                                 .foregroundStyle(Theme.ink)
                                 // The house's eyes never photograph the address.
                                 .redacted(reason: Keychain.override == nil ? [] : .placeholder)
+                                .frame(minHeight: 44)
+                                .overlay(alignment: .bottom) {
+                                    Rectangle()
+                                        .fill(Theme.ink.opacity(0.3))
+                                        .frame(height: 0.5)
+                                        .accessibilityHidden(true)
+                                }
+                                .accessibilityLabel("The house\u{2019}s address")
+                                .accessibilityIdentifier("address")
+                        }
+                        SettingsActions {
                             SettingsAction("Save") {
+                                typing = false
                                 Keychain.saveHouseAddress(typed)
                                 // The widget asks the new house at once.
                                 WidgetCenter.shared.reloadAllTimelines()
-                                status = nil
+                                Task { await check(saved: true) }
                             }
                             .disabled(typed.isEmpty)
-                        }
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(Theme.ink.opacity(0.18))
-                                .frame(height: 0.5)
-                                .accessibilityHidden(true)
-                        }
-                        HStack(spacing: 16) {
-                            SettingsAction("Is it home?") {
-                                Task { await checkHealth() }
+                            SettingsAction("See if it answers", quiet: true) {
+                                typing = false
+                                Task { await check(saved: false) }
                             }
                             .disabled(checking || typed.isEmpty)
-                            if checking || status != nil {
-                                Text(checking ? "Asking." : status ?? "")
-                                    .font(.system(.body, design: .serif).italic())
-                                    .foregroundStyle(Theme.ink.opacity(0.8))
-                            }
+                        }
+                        if checking || status != nil {
+                            Text(checking ? "Asking the house." : status ?? "")
+                                .font(.system(.body, design: .serif).italic())
+                                .foregroundStyle(Theme.ink.opacity(0.8))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("answer")
                         }
                     }
                     // What the phone tells the house, gathered: each sense its own
                     // room, each asked for there and each his to stop. The Mac has none.
                     #if !targetEnvironment(macCatalyst)
-                    Text("The senses")
-                        .font(.system(.title2, design: .serif).weight(.semibold))
-                        .foregroundStyle(Theme.bone)
-                        .accessibilityAddTraits(.isHeader)
-                        // On the same smoked mount as a room's name, so a pale
-                        // passage of the picture never takes the words.
-                        .mount()
-                        .padding(.top, 8)
-                        .padding(.bottom, -12)
-                        .id("senses")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("What the phone tells the house")
+                            .font(.system(.title3, design: .serif).weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Each is yours to begin and to stop.")
+                            .font(.system(.footnote, design: .serif).italic())
+                            .foregroundStyle(Theme.ink.opacity(0.7))
+                    }
+                    .padding(.top, 10)
+                    .padding(.bottom, -6)
+                    .id("senses")
                     WhereaboutsSection()
                     PhoneWordSection()
                     HealthSection()
@@ -78,12 +96,14 @@ struct SettingsView: View {
                         .padding(.bottom, 36)
                         .id("colophon")
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
+                .padding(.horizontal, 28)
+                .padding(.top, 8)
                 .padding(.bottom, 40)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .fadedEdges(top: 16, bottom: 24)
+            .scrollDismissesKeyboard(.interactively)
             // For the house's eyes: `--open senses` opens on the senses,
             // `--open motion` on How you move; `--open apps` on Which app you open;
             // `--open foot` on the colophon.
@@ -100,30 +120,22 @@ struct SettingsView: View {
             }
             }
         }
-        .background {
-            ZStack {
-                Painting()
-                // The head holds its dark under Done and the title, so the
-                // scan's edge that often lies there never cuts across the sheet.
-                PaintedGround(head: 220, headShade: 0.95, headHold: 0.3, foot: 260, footShade: 0.5)
-            }
-        }
+        .background(Theme.plaque.ignoresSafeArea())
     }
 
-    // The sheet's head, lettered on the painting above the scroll rather
-    // than by a clear navigation bar, so the wall never runs through Done.
+    // The sheet's head: the way back in gilt small capitals, the name in the serif.
     private var head: some View {
         ZStack {
             Text("Settings")
                 .font(.system(.headline, design: .serif).weight(.semibold))
-                .foregroundStyle(Theme.bone)
+                .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             HStack {
                 Text("Done")
                     .font(Theme.label(.subheadline))
                     .tracking(1)
-                    .foregroundStyle(Theme.giltOnArt)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .foregroundStyle(Theme.gilt)
+                    .frame(minWidth: 64, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
                     .accessibilityAddTraits(.isButton)
@@ -131,26 +143,28 @@ struct SettingsView: View {
                 Spacer()
             }
         }
-        .shadow(color: .black.opacity(0.7), radius: 8)
-        .padding(.horizontal, 22)
-        .frame(minHeight: 56)
+        .padding(.horizontal, 28)
+        .padding(.top, 10)
+        .frame(minHeight: 60)
         // Held at the system bar's largest size, so Done and the title never meet.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private func checkHealth() async {
+    // Whether the house answers at the address as typed, said in a plain sentence.
+    private func check(saved: Bool) async {
         checking = true
         defer { checking = false }
+        let lead = saved ? "Saved. " : ""
         do {
-            let health = try await HouseClient(baseAddress: address).health()
-            status = health.ok ? "chintan is home." : "The house answered, but not well."
+            let health = try await HouseClient(baseAddress: typed).health()
+            status = lead + (health.ok ? "The house answers." : "The house answered, but not well.")
         } catch {
-            status = "The house is not answering from here."
+            status = lead + "The house does not answer from here."
         }
     }
 }
 
-// The foot of the wall, the way a catalogue closes: which build is in his
+// The foot of the page, the way a catalogue closes: which build is in his
 // hand and the day it was made, so a TestFlight install can be told apart.
 struct Colophon: View {
     private static let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -169,29 +183,29 @@ struct Colophon: View {
     var body: some View {
         VStack(spacing: 8) {
             Rectangle()
-                .fill(Theme.giltOnArt.opacity(0.7))
-                .frame(width: 28, height: 0.5)
+                .fill(Theme.gilt)
+                .frame(width: 72, height: 1)
+                .padding(.bottom, 8)
                 .accessibilityHidden(true)
             Text("chintan, build \(Self.build)")
                 .font(Theme.label())
                 .tracking(1)
-                .foregroundStyle(Theme.giltOnArt)
+                .foregroundStyle(Theme.gilt)
             if let day {
                 Text("made \(day)")
                     .font(Theme.label(.caption))
                     .tracking(0.8)
-                    .foregroundStyle(Theme.bone.opacity(0.78))
+                    .foregroundStyle(Theme.ink.opacity(0.7))
             }
         }
         .multilineTextAlignment(.center)
-        .shadow(color: .black.opacity(0.8), radius: 8)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 }
 
-// A room of the settings wall: its name in gilt small capitals on a mount,
-// then a plaque with what it holds and a note in the body's quiet ink.
+// A room of Settings: a hairline, its name in gilt small capitals, what it
+// holds, and a note in the body's quiet ink.
 struct SettingsRoom<Content: View>: View {
     let name: String
     let note: String?
@@ -204,27 +218,27 @@ struct SettingsRoom<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
+            Rectangle()
+                .fill(Theme.gilt.opacity(0.32))
+                .frame(height: 0.5)
+                .accessibilityHidden(true)
             Text(name)
                 .font(Theme.label())
-                .tracking(1)
-                .foregroundStyle(Theme.giltOnArt)
+                .tracking(1.2)
+                .foregroundStyle(Theme.gilt)
                 .accessibilityAddTraits(.isHeader)
-                .mount()
-            VStack(alignment: .leading, spacing: 14) {
-                content
-                if let note {
-                    Text(note)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.ink.opacity(0.66))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                .padding(.top, 4)
+            content
+            if let note {
+                Text(note)
+                    .font(.system(.footnote, design: .serif))
+                    .foregroundStyle(Theme.ink.opacity(0.74))
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .plaque()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

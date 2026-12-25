@@ -42,8 +42,11 @@ taken against a stand-in house of frozen, invented bodies (scripts/see.sh,
 scripts/standin.py, scripts/fixtures), never the real one. Gone: the study,
 the Mirror and Board pages, Your word, the feed, the house's word, the
 rings. The Mac wall keeps its own root (MacWall.swift) and its board
-column. Still owed: the walk (walk.sh and ChintanWalk) walks the old three
-pages and wants a new script; `see.sh --evidence` and `--resume` are gone.
+column. The walk (walk.sh and ChintanWalk, `see.sh --walk`) takes this
+shell end to end against the same stand-in and says PASS or FAIL for each
+thing it checked; `see.sh --evidence`, `--resume` and `--hitches` are gone,
+and so is the hitch meter. The widget's look (widget.sh) asks the stand-in
+too. Settings stands on the letter's paper, not on the painting.
 
 RE-CUT 2026-11-20 (his word, the study line; the ledger's entry of that day):
 three pages, Home, Board, Mirror. The study (the chat) is unhung: he did not

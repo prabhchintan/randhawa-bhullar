@@ -14,12 +14,12 @@
   {
    "id": "painting",
    "kind": "painting",
-   "image": "HOUSE/v1/paintings/cma-152832.mirror.jpg",
+   "image": "HOUSE/fx/river.jpg",
    "title": "River Landscape",
-   "meta": "THE CLEVELAND MUSEUM OF ART, OPEN ACCESS",
+   "meta": "Min Zhen, 1788",
    "links": [
     {
-     "label": "The museum",
+     "label": "the museum's page",
      "url": "https://www.clevelandart.org/art/collection/search"
     }
    ]
@@ -49,11 +49,11 @@
    "why": "The same pattern as last week's note on the telegraph: the answer came from outside the field that owned the question.",
    "links": [
     {
-     "label": "Watch",
+     "label": "watch",
      "url": "https://example.org/talks/longitude"
     },
     {
-     "label": "Notes",
+     "label": "the page",
      "url": "https://example.org/talks/longitude/notes"
     }
    ]
@@ -71,8 +71,26 @@
    ],
    "links": [
     {
-     "label": "Read",
+     "label": "A Baker's Question and Answer Hour for Home Kitchens [Episode 14]",
      "url": "https://example.org/lessons/sourdough"
+    },
+    {
+     "label": "The Winter Loaf, a Short Talk (January 9, 2024)",
+     "url": "https://example.org/lessons/winter"
+    }
+   ]
+  },
+  {
+   "id": "x:fixture:0",
+   "kind": "x",
+   "kicker": "A clockmaker on X",
+   "body": [
+    "Precision is not the same as accuracy.\n\nA clock that loses exactly four seconds a day is a good clock.\n\nOne that is right on average is not."
+   ],
+   "links": [
+    {
+     "label": "open on X",
+     "url": "https://example.org/x/1"
     }
    ]
   },
@@ -86,7 +104,7 @@
    ],
    "links": [
     {
-     "label": "Open",
+     "label": "open",
      "url": "https://example.org/lighthouses"
     }
    ]
@@ -101,7 +119,7 @@
    ],
    "links": [
     {
-     "label": "Open",
+     "label": "open",
      "url": "https://example.org/ink"
     }
    ]
@@ -116,7 +134,7 @@
    ],
    "links": [
     {
-     "label": "Open",
+     "label": "open",
      "url": "https://example.org/pencils"
     }
    ]
@@ -131,27 +149,33 @@
    ],
    "links": [
     {
-     "label": "Open",
+     "label": "open",
      "url": "https://example.org/bridges"
     }
    ]
   },
   {
    "id": "cricket",
-   "kind": "cricket",
-   "kicker": "Cricket",
+   "kind": "pick",
+   "kicker": "the cricket",
    "title": "The village eleven won by two wickets",
    "body": [
     "Chasing 164 on a slow pitch, with the last pair in for eleven overs."
+   ],
+   "links": [
+    {
+     "label": "the scorecard",
+     "url": "https://example.org/cricket"
+    }
    ]
   },
   {
    "id": "house",
    "kind": "house",
-   "kicker": "The house",
-   "title": "Nothing waits on you",
+   "kicker": "In the house",
    "body": [
-    "The ferns were watered and the library books are by the door."
+    "The library books went back on Tuesday, a day early, and the card for your aunt is in the post.",
+    "You said the long walk by the river did more for you than the gym had all week. I have kept that for the next grey afternoon."
    ]
   }
  ]

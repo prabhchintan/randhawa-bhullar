@@ -29,7 +29,7 @@ enum GuestBook {
     }
 
     static func keep(_ people: [HouseClient.Visitor]) {
-        if let data = try? JSONEncoder().encode(people) { try? data.write(to: file, options: .atomic) }
+        if let data = try? JSONEncoder().encode(people) { Kept.write(data, to: file) }
     }
 
     // One person's visits as last read, so their page opens out of reach too.
@@ -40,7 +40,7 @@ enum GuestBook {
 
     static func keep(person: HouseClient.Visitor) {
         if let data = try? JSONEncoder().encode(person) {
-            try? data.write(to: pages.appendingPathComponent(name(person.id)), options: .atomic)
+            Kept.write(data, to: pages.appendingPathComponent(name(person.id)))
         }
     }
 
@@ -136,21 +136,30 @@ struct VisitorsView: View {
                 .font(.system(.title, design: .serif).weight(.semibold))
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("book headline")
         }
     }
 
+    // The book's headline. With nobody new it is Home's own sentence
+    // ("Nobody new since Monday"), one voice in both places, and the people
+    // who came before still stand beneath it; else how many came this month.
     private var summary: String {
+        if let row = HomeStore.shared.body?.rows.first(where: { $0.key == "visitors" }),
+           row.count == 0, !row.title.isEmpty {
+            return row.title.plainDashes + "."
+        }
         if !people.isEmpty {
             let now = Date.now.timeIntervalSince1970
             let month = people.filter { now - Double($0.last) < 31 * 86400 }.count
             switch month {
-            case 0: return "No one this month."
+            case 0: return "Nobody this month."
             case 1: return "One person this month."
             default: return "\(Self.spelled(month)) people this month."
             }
         }
         if !loaded { return "The guest book." }
-        return away ? "The book is out of reach." : "No one has come by."
+        return away ? "The book is out of reach." : "Nobody has come by yet."
     }
 
     private static func spelled(_ n: Int) -> String {
@@ -226,6 +235,7 @@ private struct VisitorLeaf: View {
         .contentShape(Rectangle())
         .plaque()
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens their visits")
         .accessibilityIdentifier("visitor")
     }
 
@@ -261,6 +271,7 @@ private struct PersonPage: View {
                     .onTapGesture { back() }
                     .accessibilityLabel("Back to the guest book")
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("book back")
                     .padding(.top, 22)
                 header(detail ?? person)
                 if let visits = detail?.visitList, !visits.isEmpty {

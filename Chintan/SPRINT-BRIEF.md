@@ -9,13 +9,15 @@ admin kept to a minimum.
 
 Read, in this order, nothing more: Chintan/SPRINT.md (vision, rules, backlog,
 ledger), Chintan/BRIEF.md, then the app as it is: run
-`bash Chintan/scripts/see.sh /tmp/see/0` and Read each PNG it prints (light
-and dark, one per tab; they show real house data). Then the Swift under
-Chintan/Chintan/. When `Chintan/scripts/walk.sh` exists (SPRINT.md, "The
-eyes, deeper"), run it too for anything that moves or is touched: it films
-a scripted walk and cuts a contact sheet of frames across each transition;
-read the frames the way you read the stills, and print the hitch numbers
-in the ledger line when the walk has them.
+`bash Chintan/scripts/see.sh /tmp/see/0` and Read each PNG it prints (the
+fixed set of plates, light and dark, named in see.sh's head; they are taken
+against a stand-in house of frozen, invented bodies, scripts/standin.py and
+scripts/fixtures, never the real one, and each plate's .asked file lists
+what that launch asked). Then the Swift under Chintan/Chintan/. For
+anything that is touched or moves, run `bash Chintan/scripts/see.sh --walk
+/tmp/see/walk` too: the walk takes the shell end to end against the same
+stand-in and prints each thing it checked, PASS or FAIL, then Apple's
+accessibility audit; a FAIL is fixed in the same sprint.
 
 Then one sprint: take the top backlog item that is not done (or its next
 slice if the item is larger than one run), design it in a sentence, build
@@ -39,11 +41,10 @@ you need, tolerant of the door not existing yet.
 Before you finish: update Chintan/SPRINT.md (the backlog item done or
 narrowed, one ledger line newest first naming the commits and what a person
 would notice, and any door you need from the house), commit it, and leave
-the last pictures in /tmp/see/last (`cp -r` the final look there). Take
-that final look with `bash Chintan/scripts/see.sh --evidence /tmp/see/N`,
-so the folder carries EVIDENCE.txt (the look door's answer, the walk's
-contact sheets, hitch lines and audit list, and the wall's own drawings
-whenever the wall changed) and the review judges from it. End the
+the last pictures in /tmp/see/last (`cp -r` the final look there, and the
+walk's results.tsv beside them), so the review judges from plates and
+checks, not from a claim. A plate that changed is read beside its twin
+from the look before, and the better one is kept. End the
 ledger line with `Funnel:` and one sentence naming what in this sprint a
 stranger carrying Randhawa or Bhullar would want, in those apps' own terms
 and with no house words, or `Funnel: nothing`; the house reads it into

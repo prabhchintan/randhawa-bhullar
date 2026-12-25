@@ -1,448 +1,298 @@
 import XCTest
 
-// The walk: the house's eyes for motion. One scripted pass through the app
-// the way a hand would take it: swipe between tabs, scroll each shelf, open
-// a leaf, press and hold, type a word in a room, turn the phone dark. Every
-// state it passes through is photographed, and every gesture is written to
-// a log with the wall clock, so walk.sh can cut the film around each one.
-// Nothing is ever sent to the house: the word typed is taken back.
+// The walk: the house's hands on the shell. One scripted pass through the
+// app the way a thumb would take it, against the stand-in house (standin.py,
+// frozen and invented bodies), never the real one: Home from the kept copy
+// with the house away; the letter opened, read down, a piece marked More and
+// Keep, closed and found again where it was left; the letter before; the
+// visitors and one person; the line's plaque and a mark on it; the label's
+// card, the painting kept, Settings and Done; the painting alone and back;
+// the widget's link; the TODAY row, one that opens nothing and one that opens its page.
+// Every check is a line in results.tsv (PASS or FAIL, its name, what was
+// seen) and a picture is taken at each step.
 //
 // Run by scripts/walk.sh, which passes WALK_OUT (where the pictures and the
-// log go) and CHINTAN_HOUSE (the house address) through the test runner.
+// results go), CHINTAN_HOUSE (the stand-in's address) and WALK_HEARD (the
+// stand-in's log, whose side files steer it) through the test runner.
 final class ChintanWalk: XCTestCase {
     private var app: XCUIApplication!
     private var out: URL!
-    private var log: FileHandle?
+    private var heard = ""
+    private var house = ""
+    private var results: FileHandle?
     private var shots = 0
 
     override func setUpWithError() throws {
         continueAfterFailure = true
         let env = ProcessInfo.processInfo.environment
         out = URL(fileURLWithPath: env["WALK_OUT"] ?? NSTemporaryDirectory() + "walk")
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let logURL = out.appendingPathComponent("steps.tsv")
-        FileManager.default.createFile(atPath: logURL.path, contents: nil)
-        log = try FileHandle(forWritingTo: logURL)
+        heard = env["WALK_HEARD"] ?? ""
+        house = env["CHINTAN_HOUSE"] ?? ""
+        try FileManager.default.createDirectory(at: out.appendingPathComponent("shots"), withIntermediateDirectories: true)
+        let url = out.appendingPathComponent("results.tsv")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        results = try FileHandle(forWritingTo: url)
         app = XCUIApplication()
-        app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? "", "--tab", "jharokha", "--keep-staged", "--feed-staged"]
     }
 
     override func tearDown() {
-        try? log?.close()
+        try? results?.close()
     }
 
     func testWalk() throws {
-        mark("launch")
-        app.launch()
-        XCTAssertTrue(app.buttons["Home"].waitForExistence(timeout: 20))
-        pause(5) // the painting and the day come from the house
+        // Home, from the house.
+        steer("home", "typical")
+        open(at: house)
+        check("home: the line is set", el("line").waitForExistence(timeout: 20), el("line").label)
+        for row in ["letter", "visitors", "today"] {
+            check("home: the \(row) row is set", el(row).waitForExistence(timeout: 8), el(row).label)
+        }
+        check("home: the painting's label is set", el("label").waitForExistence(timeout: 12), el("label").label)
+        check("home: the letter row is a button", el("letter").elementType == .button, "type \(el("letter").elementType.rawValue)")
+        pause(2)
         shot("home")
 
-        // Home: a ring told in words, the label's credit, a press and hold.
-        let ring = app.descendants(matching: .any).matching(identifier: "ring").firstMatch
-        if ring.exists {
-            mark("ring")
-            ring.tap()
-            pause(1)
-            shot("home-ring")
-            ring.tap()
+        // The same phone again with the house away: Home is the kept copy.
+        open(at: "127.0.0.1:9")
+        check("away: the line stands from the kept copy", el("line").waitForExistence(timeout: 6), el("line").label)
+        check("away: the rows stand from the kept copy",
+              el("letter").waitForExistence(timeout: 3) && el("visitors").exists && el("today").exists, "")
+        shot("home-away")
+        open(at: house)
+        _ = el("line").waitForExistence(timeout: 20)
+        pause(2)
+
+        // The letter: opened, read down, a piece marked, closed, found again.
+        el("letter").tap()
+        check("letter: opens from its row", el("letter close").waitForExistence(timeout: 8), el("masthead").label)
+        pause(2)
+        shot("letter")
+        var more = hittable("mark more")
+        var down = 0
+        while more == nil && down < 10 {
+            app.swipeUp()
             pause(0.6)
-            // Held, the ring grows its plaque; the film sees it grow and fold.
-            mark("hold-ring")
-            ring.press(forDuration: 1.5)
-            pause(0.8)
-        } else {
-            note("home: no ring to tap")
+            down += 1
+            more = hittable("mark more")
         }
-        let label = app.descendants(matching: .any).matching(identifier: "label").firstMatch
-        if label.exists {
-            mark("label")
-            label.tap()
-            pause(1)
-            shot("home-credit")
-            label.tap()
+        check("letter: a piece has its marks", more != nil, "")
+        if let more {
+            more.tap()
             pause(0.6)
-            mark("hold-label")
-            label.press(forDuration: 1.5)
-            pause(0.8)
-            shot("home-held")
-            // Held again and slid up onto the plaque's last line, a word for
-            // the house opens; a word is typed and put away, never sent.
-            mark("slide-word")
-            let from = label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            let onto = label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: -40, dy: -62))
-            from.press(forDuration: 0.8, thenDragTo: onto)
-            pause(1)
-            let word = app.descendants(matching: .any).matching(identifier: "word").firstMatch
-            if word.waitForExistence(timeout: 2) {
-                shot("home-word")
-                word.typeText("the walk")
-                pause(0.5)
-                shot("home-word-typed")
-                mark("word-away")
-                app.buttons["Put away"].tap()
-                pause(1)
-            } else {
-                note("home: the slide did not open a word for the house")
-            }
-        } else {
-            note("home: no museum label")
+            check("letter: More is given", hittable("mark more", selected: true) != nil, "")
         }
-
-        // A tap on the bare picture leaves the painting alone; a pinch looks
-        // closer and springs back; a tap brings the wall back.
-        mark("alone")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        pause(1)
-        shot("home-alone")
-        if app.buttons["Home"].isHittable { note("home: the tap did not leave the painting alone") }
-        mark("pinch")
-        app.pinch(withScale: 2.5, velocity: 1)
-        pause(1)
-        // Alone, a swipe to the left walks on to tomorrow's painting and one
-        // to the right walks back; the film sees each turn cross.
-        mark("alone-turn-on")
-        app.swipeLeft()
-        pause(1.5)
-        shot("home-alone-on")
-        mark("alone-turn-back")
-        app.swipeRight()
-        pause(1.5)
-        shot("home-alone-returned")
-        // Held, the painting is kept; the answer rises in the foot below the
-        // work. Staged by `--keep-staged`, so nothing is filed.
-        mark("alone-hold")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 1.0)
-        pause(0.6)
-        shot("home-alone-kept")
-        pause(3.5)
-        mark("alone-back")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        pause(1)
-        shot("home-back")
-        if !app.buttons["Home"].isHittable { note("home: a tap did not bring the wall back") }
-
-        // The feed: opened from Home's head, down the timeline and back, a
-        // card swiped away (on the phone alone, `--feed-staged`), Kept and
-        // back, and the pane let go with a drag down.
-        let feed = app.buttons["feed"].firstMatch
-        if feed.exists {
-            mark("feed-open")
-            feed.tap()
-            pause(2.5)
-            shot("feed")
-            let timeline = app.descendants(matching: .any).matching(identifier: "timeline").firstMatch
-            if timeline.waitForExistence(timeout: 3) {
-                mark("feed-scroll")
-                timeline.swipeUp()
-                pause(1.5)
-                shot("feed-scrolled")
-                mark("feed-scroll-back")
-                timeline.swipeDown()
-                pause(1.5)
-            } else {
-                note("feed: no timeline")
-            }
-            let card = app.descendants(matching: .any).matching(identifier: "feed-card").firstMatch
-            if card.waitForExistence(timeout: 3) {
-                // The list is lazy, so the card is found again by what it says.
-                let said = card.label
-                mark("feed-fold")
-                card.swipeLeft(velocity: .fast)
-                pause(1.2)
-                shot("feed-folded")
-                if app.buttons["Dismiss"].exists {
-                    app.buttons["Dismiss"].tap()
-                    pause(1)
-                }
-                let still = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed-card' AND label == %@", said)).firstMatch
-                if still.exists { note("feed: a swipe left did not fold the card") }
-            } else {
-                note("feed: no card")
-            }
-            let kept = app.buttons["feed-face-kept"].firstMatch
-            if kept.exists {
-                mark("feed-kept")
-                kept.tap()
-                pause(1.5)
-                shot("feed-kept")
-                app.buttons["feed-face-feed"].firstMatch.tap()
-                pause(1)
-            }
-            mark("feed-away")
-            letGo(app)
-            pause(1.5)
-            if !app.buttons["Home"].isHittable { note("feed: a drag down did not let the pane go") }
+        if let keep = hittable("mark keep") {
+            keep.tap()
+            pause(0.6)
+            let kept = hittable("mark keep", selected: true)
+            check("letter: Keep is given and says Kept", kept != nil, kept?.label ?? "")
         } else {
-            note("home: no feed")
+            check("letter: Keep is given and says Kept", false, "no Keep on the screen")
         }
-
-        // The swipe between tabs, as a thumb does it.
-        mark("swipe-home-left")
-        app.swipeLeft()
-        pause(1.5)
-        shot("home-swiped-left")
-        note("after swipe left from Home, selected: " + selectedTab())
-
-        mark("tab-board")
-        app.buttons["Board"].tap()
-        pause(3)
-        shot("board")
-
-        // Down the shelves and back.
-        mark("scroll-board")
+        shot("letter-marked")
         app.swipeUp()
-        pause(1.5)
-        shot("board-scrolled")
-        mark("scroll-board-back")
-        app.swipeDown()
-        pause(1.5)
+        pause(1.2)
+        let place = el("letter place").exists ? el("letter place").label : ""
+        check("letter: says how far along", !place.isEmpty, place)
+        shot("letter-read")
+        el("letter close").tap()
+        check("letter: Home closes it", el("line").waitForExistence(timeout: 6) && waitHittable(el("letter")), "")
+        el("letter").tap()
+        _ = el("letter close").waitForExistence(timeout: 8)
+        pause(2.5)
+        let again = el("letter place").exists ? el("letter place").label : ""
+        check("letter: reopens where it was left", !place.isEmpty && again == place, "left at \(place), back at \(again)")
+        shot("letter-reopened")
 
-        let leaf = app.descendants(matching: .any).matching(identifier: "leaf").firstMatch
-        if leaf.waitForExistence(timeout: 5) {
-            mark("open-leaf")
-            leaf.tap()
+        // Down to the end, and the letter before.
+        var turn = el("letter turn")
+        var swipes = 0
+        while swipes < 16 && !(turn.exists && turn.isHittable) {
+            app.swipeUp(velocity: .fast)
+            swipes += 1
+            turn = el("letter turn")
+        }
+        pause(0.8)
+        shot("letter-end")
+        check("letter: ends on the way to the one before", turn.exists && turn.isHittable, turn.exists ? turn.label : "")
+        if turn.exists && turn.isHittable {
+            turn.tap()
+            pause(2)
+            let head = el("masthead")
+            check("letter: the one before opens at its head", head.waitForExistence(timeout: 5) && head.label.contains("No. 64"), head.label)
+            shot("letter-before")
+        }
+        el("letter close").tap()
+        check("letter: closes from an older issue", waitHittable(el("letter")), "")
+
+        // The visitors: the book, one person, back, closed.
+        el("visitors").tap()
+        let headline = el("book headline")
+        check("visitors: the book opens with its sentence", headline.waitForExistence(timeout: 8), headline.label)
+        pause(1.5)
+        shot("book")
+        let person = el("visitor")
+        check("visitors: people are listed", person.waitForExistence(timeout: 6), person.label)
+        if person.exists {
+            person.tap()
+            check("visitors: a person opens", el("book back").waitForExistence(timeout: 5), "")
+            pause(1.5)
+            shot("person")
+            el("book back").tap()
+            check("visitors: back to the book", headline.waitForExistence(timeout: 5), "")
+        }
+        // The sheet is let go with a drag down from its head.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        if !waitHittable(el("letter"), 3) { app.swipeDown(velocity: .fast) }
+        check("visitors: the sheet closes", waitHittable(el("letter")), "")
+
+        // The line: its plaque, a mark, folded again.
+        el("line").tap()
+        pause(0.8)
+        let lineMore = hittable("mark more")
+        check("line: opens on its plaque with its marks", lineMore != nil, "")
+        shot("line")
+        if let lineMore {
+            lineMore.tap()
+            pause(0.6)
+            check("line: More is given", hittable("mark more", selected: true) != nil, "")
+            hittable("mark more", selected: true)?.tap()
+        }
+        el("painting").tap()
+        pause(1)
+        check("line: a tap on the picture folds it", hittable("mark more") == nil, "")
+
+        // The label: the museum's card, the painting kept, Settings, Done.
+        el("label").press(forDuration: 0.9)
+        check("label: a hold opens the museum's card", el("label keep").waitForExistence(timeout: 4), "")
+        shot("label")
+        if el("label keep").exists {
+            el("label keep").tap()
+            pause(2.5)
+            check("label: Keep reaches the house", said("POST /v1/keep"), "")
+            shot("label-kept")
+        }
+        pause(2.5)
+        el("label").press(forDuration: 0.9)
+        if el("settings").waitForExistence(timeout: 4) {
+            el("settings").tap()
+            check("settings: opens from the card", el("done").waitForExistence(timeout: 5), "")
+            check("settings: the address field is named", el("address").exists, el("address").label)
             pause(1)
-            shot("board-leaf-open")
-            leaf.tap()
-            pause(0.8)
-            mark("hold-leaf")
-            leaf.press(forDuration: 1.5)
-            pause(0.8)
-            shot("board-leaf-held")
-            // A hold that ends as a tap would leave the leaf open; close it.
-            if app.buttons["Done"].exists { leaf.tap(); pause(0.6) }
+            shot("settings")
+            el("done").tap()
+            check("settings: Done closes it", waitHittable(el("letter")), "")
         } else {
-            note("board: no leaf to open")
+            check("settings: opens from the card", false, "no Settings on the card")
         }
 
-        // The heading held grows its plaque over a dimmed board; held again
-        // and slid down onto the plaque's last line, a word for the house
-        // opens, is typed and put away, never sent.
-        let heading = app.descendants(matching: .any).matching(identifier: "heading").firstMatch
-        if heading.exists {
-            mark("hold-heading")
-            heading.press(forDuration: 1.5)
-            pause(0.8)
-            mark("slide-word-board")
-            let from = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))
-            let onto = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 87))
-            from.press(forDuration: 0.8, thenDragTo: onto)
-            pause(1)
-            if typeWord("board") {
-                mark("word-away-board")
-                app.buttons["Put away"].tap()
-                pause(1)
-            }
-        } else {
-            note("board: no heading to hold")
-        }
+        // The painting alone, by two taps, and back by one.
+        el("painting").doubleTap()
+        check("alone: two taps leave the painting alone", el("alone").waitForExistence(timeout: 4) && !el("letter").isHittable, "")
+        pause(1)
+        shot("alone")
+        el("alone").tap()
+        check("alone: a tap brings Home back", waitHittable(el("letter")), "")
 
-        mark("swipe-board-left")
-        app.swipeLeft()
+        // The widget's link, followed from the painting alone: it lands on
+        // Home, with the widget's work on the wall.
+        el("painting").doubleTap()
+        _ = el("alone").waitForExistence(timeout: 4)
+        if let link = URL(string: "chintan://painting/cma-152832") { app.open(link) }
+        let landed = waitHittable(el("letter"), 8)
         pause(1.5)
-        shot("board-swiped-left")
-        note("after swipe left from Board, selected: " + selectedTab())
-        mark("swipe-board-right")
-        app.swipeRight()
+        check("widget: its link lands on Home, its work on the wall", landed && el("label").label.contains("River Landscape"), el("label").label)
+        shot("widget-link")
+
+        // TODAY: a thing due opens nothing and breaks nothing.
+        el("today").tap()
         pause(1.5)
-        note("after swipe right from Board, selected: " + selectedTab())
-
-        mark("tab-study")
-        app.buttons["Study"].tap()
-        pause(2)
-        shot("study")
-
-        mark("scroll-study")
-        app.swipeDown()
-        pause(1.5)
-        shot("study-scrolled")
-
-        for room in ["darban", "yaar", "hawa"] {
-            let door = app.buttons[room].firstMatch
-            guard door.exists else { note("study: no room " + room); continue }
-            mark("room-" + room)
-            door.tap()
-            pause(1.2)
-            shot("study-" + room)
-            if !door.isSelected { note("study: a tap on " + room + " did not open it") }
-        }
-
-        // In hawa's room with words in it, the clear mark closes the room
-        // under its last word: all four names stay hittable, and a tap asks
-        // before it clears; the walk says Cancel, so the room stays.
-        let clear = app.buttons["clear"].firstMatch
-        if clear.exists {
-            if !clear.isHittable { note("study: the clear mark is not in view at the room's end") }
-            for room in ["chintan", "darban", "yaar", "hawa"] where !app.buttons[room].firstMatch.isHittable {
-                note("study: with the clear mark up, " + room + " is off the strip")
-            }
-            mark("clear")
-            clear.tap()
-            pause(1)
-            shot("study-clear-asked")
-            if app.buttons["Cancel"].exists {
-                app.buttons["Cancel"].tap()
-                // The dialog has to be gone before the gear can take a tap.
-                let gone = NSPredicate(format: "exists == false")
-                _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.buttons["Cancel"])], timeout: 3)
-                pause(0.5)
-            } else {
-                note("study: a tap on clear asked nothing")
-            }
-        }
-
-        // The gear opens Settings, from hawa's room, whose empty line once
-        // shaded the names and the gear and took their taps; then chintan's
-        // name. A tap that lands nowhere is written down.
-        let gear = app.buttons["Settings"].firstMatch
-        if gear.exists {
-            mark("gear")
-            gear.tap()
-            pause(1.2)
-            shot("study-gear")
-            if app.buttons["Done"].exists {
-                app.buttons["Done"].tap()
-                pause(1)
-            } else {
-                note("study: the gear did not open Settings")
-            }
-        } else {
-            note("study: no gear")
-        }
-
-        let home = app.buttons["chintan"].firstMatch
-        if home.exists {
-            mark("room-chintan")
-            home.tap()
-            pause(1.2)
-            shot("study-chintan")
-            if !home.isSelected { note("study: a tap on chintan did not open it") }
-        }
-
-        // A room's name held grows its plaque under the names; the film sees
-        // it grow and fold, and the room stays as it was.
-        let darbanName = app.buttons["darban"].firstMatch
-        if darbanName.exists {
-            mark("hold-room")
-            darbanName.press(forDuration: 1.5)
-            pause(0.8)
-            note("after holding darban, chintan is " + (app.buttons["chintan"].firstMatch.isSelected ? "still open" : "not open"))
-            // Held again and slid down the plaque onto its last line.
-            mark("slide-word-study")
-            let from = darbanName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 24, dy: 198)))
-            pause(1)
-            if typeWord("study") {
-                mark("word-away-study")
-                app.buttons["Put away"].tap()
-                pause(1)
-            }
-        }
-
-        // A word typed in a room, the keyboard up, and taken back unsent.
-        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
-        if composer.waitForExistence(timeout: 3) {
-            mark("composer")
-            composer.tap()
-            pause(1.2)
-            shot("study-keyboard")
-            let word = "the walk says hello"
-            mark("type")
-            composer.typeText(word)
-            pause(0.8)
-            shot("study-typed")
-            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: word.count))
-            pause(0.5)
-            // The keyboard covers the tabs; a drag down the conversation
-            // is how a thumb puts it away.
-            mark("keyboard-away")
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            let into = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
-            from.press(forDuration: 0.05, thenDragTo: into, withVelocity: .default, thenHoldForDuration: 0.1)
-            pause(1.2)
-            shot("study-keyboard-away")
-            if app.keyboards.count > 0 { note("study: the keyboard stays up after a drag down") }
-        } else {
-            note("study: no composer")
-        }
-
-        // The phone turns dark under the hand; walk.sh flips it on this mark.
-        mark("dark")
+        check("today: a due row opens nothing and Home stands",
+              app.state == .runningForeground && el("line").isHittable && !el("letter close").exists && !el("done").exists,
+              el("today").label)
+        // A talk opens its page: the same Home with a day that carries one.
+        steer("home", "long")
+        open(at: house)
+        _ = el("today").waitForExistence(timeout: 20)
         pause(3)
-        shot("study-dark")
-        mark("tab-home-dark")
-        app.buttons["Home"].tap()
-        pause(2)
-        shot("home-dark")
-        mark("tab-board-dark")
-        app.buttons["Board"].tap()
-        pause(2)
-        shot("board-dark")
-        mark("light")
-        pause(2)
-        mark("end")
+        shot("home-long")
+        check("today: a talk's row is a button", el("today").elementType == .button, el("today").label)
+        el("today").tap()
+        let left = app.wait(for: .runningBackground, timeout: 12) || app.wait(for: .runningBackgroundSuspended, timeout: 3)
+        check("today: a row with a page opens it", left, "the app's state \(app.state.rawValue)")
+        pause(1)
+        shot("today-opened")
+        app.activate()
+        check("today: Home is there on the way back", el("line").waitForExistence(timeout: 10), "")
+        steer("home", "typical")
     }
 
-    // MARK: the log and the pictures
-
-    private func write(_ kind: String, _ text: String) {
-        let t = String(format: "%.3f", Date().timeIntervalSince1970)
-        log?.write(Data("\(t)\t\(kind)\t\(text)\n".utf8))
+    // The app opened afresh at an address, on the fixtures' own day; the
+    // hold on the painting alone files nothing (`--keep-staged`).
+    private func open(at address: String) {
+        app.terminate()
+        app.launchArguments = ["--house", address, "--today", "2026-12-25", "--keep-staged"]
+        app.launch()
     }
 
-    private func mark(_ name: String) { write("mark", name) }
-    private func note(_ text: String) { write("note", text) }
-
-    private func shot(_ name: String) {
-        shots += 1
-        let file = String(format: "%02d-%@.png", shots, name)
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        try? png.write(to: out.appendingPathComponent(file))
-        write("shot", file)
+    private func el(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func pause(_ seconds: Double) {
+    // The first thing of that name a thumb could reach now, given or not.
+    private func hittable(_ id: String, selected: Bool? = nil) -> XCUIElement? {
+        let all = app.descendants(matching: .any).matching(identifier: id)
+        for n in 0..<min(all.count, 12) {
+            let one = all.element(boundBy: n)
+            if one.exists, one.isHittable, selected == nil || one.isSelected == selected { return one }
+        }
+        return nil
+    }
+
+    private func waitHittable(_ element: XCUIElement, _ seconds: TimeInterval = 6) -> Bool {
+        let until = Date().addingTimeInterval(seconds)
+        while Date() < until {
+            if element.exists && element.isHittable { return true }
+            pause(0.25)
+        }
+        return false
+    }
+
+    // A small file beside the stand-in's log, which it reads at each ask.
+    private func steer(_ name: String, _ word: String) {
+        guard !heard.isEmpty else { return }
+        try? Data((word + "\n").utf8).write(to: URL(fileURLWithPath: heard + "." + name))
+    }
+
+    // Whether the stand-in was asked this.
+    private func said(_ ask: String) -> Bool {
+        guard let log = try? String(contentsOfFile: heard, encoding: .utf8) else { return false }
+        return log.contains(ask)
+    }
+
+    private func check(_ name: String, _ ok: Bool, _ seen: String) {
+        let line = "\(ok ? "PASS" : "FAIL")\t\(name)\t\(seen.replacingOccurrences(of: "\n", with: " ").prefix(90))\n"
+        results?.write(Data(line.utf8))
+        XCTAssertTrue(ok, name)
+        if !ok { shot("failed-" + name.replacingOccurrences(of: ": ", with: "-").replacingOccurrences(of: " ", with: "-")) }
+    }
+
+    private func pause(_ seconds: TimeInterval) {
         Thread.sleep(forTimeInterval: seconds)
     }
 
-    // The composer a slide opened: photographed, a word typed, photographed.
-    private func typeWord(_ screen: String) -> Bool {
-        let word = app.descendants(matching: .any).matching(identifier: "word").firstMatch
-        guard word.waitForExistence(timeout: 2) else {
-            note(screen + ": the slide did not open a word for the house")
-            return false
-        }
-        shot(screen + "-word")
-        word.typeText("the walk")
-        pause(0.5)
-        shot(screen + "-word-typed")
-        return true
-    }
-
-    private func selectedTab() -> String {
-        for name in ["Home", "Board", "Study"] where app.buttons[name].isSelected {
-            return name
-        }
-        return "none"
+    private func shot(_ name: String) {
+        shots += 1
+        let file = out.appendingPathComponent("shots").appendingPathComponent(String(format: "%02d-%@.png", shots, name))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
     }
 }
 
-// A sheet let go the way a thumb does it: a quick drag down from its grabber.
-// From the timeline's head the same drag is a pull to refresh, not a let go.
-private func letGo(_ app: XCUIApplication) {
-    for y in [0.088, 0.078] where !app.buttons["Home"].isHittable {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
-                   withVelocity: .fast, thenHoldForDuration: 0)
-        Thread.sleep(forTimeInterval: 1.2)
-    }
-}
-
-// The audit: Apple's own accessibility audit (iOS 17) on every screen the
-// walk rests on: contrast, dynamic type, hit targets, element descriptions,
+// The audit: Apple's own accessibility audit (iOS 17) on every surface of
+// the shell: contrast, dynamic type, hit targets, element descriptions,
 // clipped text. Each finding is a line in audit.tsv (screen, appearance,
-// kind, element, what is wrong), not a failure, so the walk runs whole and
+// kind, element, what is wrong), not a failure, so the audit runs whole and
 // walk.sh prints the list. walk.sh runs it once light and once dark, passing
 // AUDIT_LOOK. Zero findings is the bar.
 final class ChintanAudit: XCTestCase {
@@ -461,7 +311,7 @@ final class ChintanAudit: XCTestCase {
         log = try Self.append(out.appendingPathComponent("audit.tsv"))
         waived = try Self.append(out.appendingPathComponent("audit-waived.tsv"))
         app = XCUIApplication()
-        app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? "", "--tab", "jharokha"]
+        app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? "", "--today", "2026-12-25"]
     }
 
     override func tearDown() {
@@ -479,109 +329,67 @@ final class ChintanAudit: XCTestCase {
         return file
     }
 
+    private func el(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
     func testAudit() throws {
         app.launch()
-        XCTAssertTrue(app.buttons["Home"].waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 5)
+        XCTAssertTrue(el("line").waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 4)
         audit("home")
 
-        let feed = app.buttons["feed"].firstMatch
-        if feed.exists {
-            feed.tap()
-            Thread.sleep(forTimeInterval: 3)
-            audit("feed")
-            let kept = app.buttons["feed-face-kept"].firstMatch
-            if kept.exists {
-                kept.tap()
-                Thread.sleep(forTimeInterval: 1.5)
-                audit("feed, kept")
-            }
-            letGo(app)
+        el("letter").tap()
+        if el("letter close").waitForExistence(timeout: 8) {
+            Thread.sleep(forTimeInterval: 2)
+            audit("letter")
+            app.swipeUp()
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 1)
+            audit("letter, a piece")
+            el("letter close").tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
 
-        app.buttons["Board"].tap()
-        Thread.sleep(forTimeInterval: 3)
-        audit("board")
-        let leaf = app.descendants(matching: .any).matching(identifier: "leaf").firstMatch
-        if leaf.waitForExistence(timeout: 5) {
-            leaf.tap()
-            Thread.sleep(forTimeInterval: 1)
-            audit("board, a leaf open")
-            leaf.tap()
-            Thread.sleep(forTimeInterval: 0.6)
+        el("visitors").tap()
+        if el("book headline").waitForExistence(timeout: 8) {
+            Thread.sleep(forTimeInterval: 1.5)
+            audit("book")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            Thread.sleep(forTimeInterval: 1.5)
         }
 
-        app.buttons["Study"].tap()
-        Thread.sleep(forTimeInterval: 2)
-        audit("study")
-        let darban = app.buttons["darban"].firstMatch
-        if darban.exists {
-            darban.tap()
-            Thread.sleep(forTimeInterval: 1.2)
-            audit("study, darban")
-            app.buttons["chintan"].firstMatch.tap()
+        el("label").press(forDuration: 0.9)
+        if el("settings").waitForExistence(timeout: 4) {
+            audit("home, the label's card")
+            el("settings").tap()
+            if el("done").waitForExistence(timeout: 5) {
+                Thread.sleep(forTimeInterval: 1)
+                audit("settings")
+            }
         }
     }
 
-    // Findings waived by name, each against the pictures, never silently:
-    // they go to audit-waived.tsv with the reason, and walk.sh counts them.
-    // - contrast, every screen: the audit samples the painting around the
-    //   letters, not the plaque under them, and reads bone on lamp black (about
-    //   15 to 1) as failed; the plaques' ink, the board's dates and shelf names,
-    //   the study's words, Home's lines and label over their shade and the
-    //   bar's names all read cleanly in both modes in every look since sprint 4.
-    // - text clipped, the board: a thing's reasons stop at two lines by
-    //   design; the rest is on tap. The feed's cards the same: four lines of
-    //   text, a painting's credit three, then a fade; the whole on tap.
-    // - dynamic type, the bar's names and the rings' names: held at a size on
-    //   purpose (the bar at the system tab bar's, with the large content viewer
-    //   on a press and hold; the rings, a picture, at the first large size), so
-    //   the largest text never runs them off the phone. Seen at the largest size.
-    // - dynamic type and text clipped, by identifier: the feed's two names,
-    //   the Study's stamps and his words, Home's date. Each grows at the
-    //   largest text and reads whole there (sprint 82, see.sh --large: the
-    //   feed's names at their full size, the date in two lines under the
-    //   head's names); the audit's reading is of its own, near the top of a
-    //   scroll that keeps its foot in view.
-    // - the Study's two findings that name no element: the composer, the one
-    //   thing on the Study the tree shows without a word of its own; its prompt
-    //   shortens at the accessibility sizes and reads whole there.
-    private static let heldAtSize: Set<String> = ["Home", "Board", "Study", "hours", "week", "fable"]
-    private static let grownAtSize: Set<String> = ["feed-face-feed", "feed-face-kept", "stamp", "his-word", "date"]
-
-    private static func waiver(_ type: XCUIAccessibilityAuditType, on screen: String, element: XCUIElement?) -> String? {
-        if type == .dynamicType, let label = element?.label, heldAtSize.contains(label) {
-            return "held at a size by design, the large content viewer on the bar; seen at the largest text"
+    // Findings waived by name, each against the plates, never silently: they
+    // go to audit-waived.tsv with the reason, and walk.sh counts them.
+    // - contrast on Home: the audit samples the painting around the letters,
+    //   not the shade under them; the legend is read on a pale and on a dark
+    //   work in the plates (home@pale, home@dark).
+    // - dynamic type on Home: Home grows to the largest standard size and
+    //   holds there by design, so the legend never takes the painting; read
+    //   at that size in the plates (home+large).
+    private static func waiver(_ type: XCUIAccessibilityAuditType, on screen: String) -> String? {
+        if type == .contrast, screen.hasPrefix("home") {
+            return "samples the painting, not the shade under the letters; read in the pale and dark plates"
         }
-        if type == .dynamicType || type == .textClipped, let id = element?.identifier, grownAtSize.contains(id) {
-            return "grows and reads whole at the largest text, seen in see.sh --large"
-        }
-        if type == .dynamicType || type == .textClipped, element == nil, screen.hasPrefix("study") {
-            return "names no element; the composer, whose prompt reads whole at the largest text"
-        }
-        // - hit region, Your word's comment line: the field's own frame is one
-        //   line of text, but the line around it takes a touch 44 points tall
-        //   and puts the cursor in it (sprint 88).
-        if type == .hitRegion, element?.identifier == "faisla-comment" {
-            return "the line around the field takes a touch 44 points tall"
-        }
-        if type == .contrast {
-            return "samples the painting, not the plaque or shade under the letters; clean in the pictures"
-        }
-        if type == .textClipped, screen.hasPrefix("board") {
-            return "a thing's reasons stop at two lines by design, the rest on tap"
-        }
-        if type == .textClipped, screen.hasPrefix("feed") {
-            return "a card's text stops at its lines and fades by design, the rest on tap"
+        if type == .dynamicType, screen.hasPrefix("home") {
+            return "Home holds at the largest standard size by design; read at that size in the plates"
         }
         return nil
     }
 
     private func audit(_ screen: String) {
-        // The tree the audit read, so an unnamed finding can be found in it.
-        let tree = out.appendingPathComponent("tree-\(screen.replacingOccurrences(of: ", ", with: "-").replacingOccurrences(of: " ", with: "-"))-\(look).txt")
-        try? Data(app.debugDescription.utf8).write(to: tree)
         do {
             try app.performAccessibilityAudit { issue in
                 let who = issue.element.map { el -> String in
@@ -593,7 +401,7 @@ final class ChintanAudit: XCTestCase {
                 let what = (issue.compactDescription + ": " + issue.detailedDescription)
                     .replacingOccurrences(of: "\n", with: " ")
                 let line = "\(screen)\t\(self.look)\t\(Self.kind(issue.auditType))\t\(who)\t\(what)"
-                if let why = Self.waiver(issue.auditType, on: screen, element: issue.element) {
+                if let why = Self.waiver(issue.auditType, on: screen) {
                     self.waived?.write(Data("\(line)\twaived: \(why)\n".utf8))
                 } else {
                     self.log?.write(Data((line + "\n").utf8))
@@ -619,107 +427,6 @@ final class ChintanAudit: XCTestCase {
     }
 }
 
-// The hitches: the number Apple uses for jank, the hitch time ratio in ms
-// per s (under 5 is good, over 10 is a visible jank). The simulator has no
-// Instruments hitches, so the app times its own frames (--hitches) and this
-// walk gives each gesture a window in hitches-steps.tsv; walk.sh sums the
-// late frames in each window. Run apart from the walk, off the film.
-final class ChintanHitches: XCTestCase {
-    private var app: XCUIApplication!
-    private var log: FileHandle?
-
-    override func setUpWithError() throws {
-        continueAfterFailure = true
-        let env = ProcessInfo.processInfo.environment
-        let out = URL(fileURLWithPath: env["WALK_OUT"] ?? NSTemporaryDirectory() + "walk")
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let url = out.appendingPathComponent("hitches-steps.tsv")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        log = try FileHandle(forWritingTo: url)
-        app = XCUIApplication()
-        app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? "", "--tab", "jharokha", "--hitches"]
-    }
-
-    override func tearDown() {
-        try? log?.close()
-    }
-
-    func testHitches() throws {
-        app.launch()
-        XCTAssertTrue(app.buttons["Home"].waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 5)
-
-        // A ring held and let go: the plaque grows and folds.
-        let ring = app.descendants(matching: .any).matching(identifier: "ring").firstMatch
-        if ring.exists {
-            window("reveal") {
-                for _ in 0..<3 {
-                    ring.press(forDuration: 1.0)
-                    Thread.sleep(forTimeInterval: 0.5)
-                }
-            }
-        }
-
-        // The feed: the pane rising, its timeline flung, the pane let go.
-        let feed = app.buttons["feed"].firstMatch
-        if feed.exists {
-            window("feed open") {
-                feed.tap()
-                Thread.sleep(forTimeInterval: 2.5)
-            }
-            window("feed scroll") { fling(app.descendants(matching: .any).matching(identifier: "timeline").firstMatch) }
-            letGo(app)
-            Thread.sleep(forTimeInterval: 1.5)
-        }
-
-        // The first visit to each tab, where a screen builds and fetches.
-        window("first visits") {
-            for tab in ["Board", "Study", "Home"] {
-                app.buttons[tab].tap()
-                Thread.sleep(forTimeInterval: 1.5)
-            }
-        }
-        window("tabs") {
-            for _ in 0..<3 {
-                for tab in ["Board", "Study", "Home"] {
-                    app.buttons[tab].tap()
-                    Thread.sleep(forTimeInterval: 0.6)
-                }
-            }
-        }
-        window("swipe") {
-            for _ in 0..<3 {
-                app.swipeLeft(velocity: .fast)
-                app.swipeRight(velocity: .fast)
-            }
-        }
-        app.buttons["Board"].tap()
-        Thread.sleep(forTimeInterval: 2)
-        window("board scroll") { fling(app.scrollViews["shelves"]) }
-        app.buttons["Study"].tap()
-        Thread.sleep(forTimeInterval: 2)
-        window("study scroll") { fling(app.scrollViews["conversation"]) }
-    }
-
-    private func fling(_ shelf: XCUIElement) {
-        guard shelf.exists else { return }
-        for _ in 0..<5 {
-            shelf.swipeUp(velocity: .fast)
-            shelf.swipeDown(velocity: .fast)
-        }
-    }
-
-    // A gesture's window: its name, when it began and when the screen had
-    // settled after it, on the wall clock the app's meter also writes.
-    private func window(_ name: String, _ body: () -> Void) {
-        let start = Date().timeIntervalSince1970
-        body()
-        Thread.sleep(forTimeInterval: 0.8)
-        let end = Date().timeIntervalSince1970
-        log?.write(Data(String(format: "%.3f\t%.3f\t%@\n", start, end, name).utf8))
-    }
-}
-
 // The widget's eyes (widget.sh): the app opened once, then the simulator's
 // own home screen (the widget finds the house by the build's address): the widget
 // gallery searched for chintan, each size photographed as the gallery shows
@@ -735,7 +442,7 @@ final class ChintanWidgetEyes: XCTestCase {
         out = URL(fileURLWithPath: env["WALK_OUT"] ?? NSTemporaryDirectory() + "widget")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let app = XCUIApplication()
-        app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? "", "--tab", "jharokha"]
+        app.launchArguments = ["--house", env["CHINTAN_HOUSE"] ?? ""]
         // WIDGET_TYPED: the address saved as if typed in Settings, the build's own refusing.
         if let typed = env["CHINTAN_TYPED"], !typed.isEmpty { app.launchArguments += ["--typed", typed] }
         app.launch()

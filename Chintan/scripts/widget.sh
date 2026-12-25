@@ -3,18 +3,24 @@
 # ChintanWidgetEyes drives the simulator's home screen into the widget
 # gallery, photographs chintan's widget at each size as the gallery shows it,
 # adds the large one and photographs it standing, then takes it off again.
-# Prints the picture paths and what the widget kept of each frame. Needs
-# CHINTAN_HOUSE in the environment (the house address).
+# Prints the picture paths and what the widget kept of each frame. The house
+# it asks is the stand-in on this Mac (standin.py: a frozen work, an invented
+# line, Imbox and day), never the real one, so a plate holds nothing of his
+# life; the stand-in hands every frame the phone's cut, so how the house cuts
+# a work for a widget's shape is not what these plates show.
 #
 #   bash Chintan/scripts/widget.sh OUTDIR          WIDGET_LOOK=light for light
 #
 # --typed (or WIDGET_TYPED=1): the build is lettered a house that refuses (127.0.0.1:9),
-# the real address is saved as if typed in Settings, and the widget's kept
+# the stand-in's address is saved as if typed in Settings, and the widget's kept
 # works are cleared first; a work hung then came through the typed address.
 set -euo pipefail
 if [ "${1:-}" = "--typed" ]; then WIDGET_TYPED=1; shift; fi
 OUT=${1:?usage: widget.sh [--typed] OUTDIR}
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+PORT=8799
+CHINTAN_HOUSE=127.0.0.1:$PORT
 DD=${SEE_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/chintan-see}
 DEVICE=${SEE_DEVICE:-iPhone 16 Pro}
 rm -rf "$OUT"
@@ -36,8 +42,13 @@ walls() { find "$DATA" -type d -path "*/Library/Application Support/wall" 2>/dev
 if [ "${WIDGET_TYPED:-}" = 1 ]; then
   LETTERED=127.0.0.1:9
   TYPED=${CHINTAN_HOUSE:-}
-  walls | while IFS= read -r d; do rm -rf "$d"; echo "cleared a kept wall"; done
 fi
+# What a past look kept is never in this one's plates.
+walls | while IFS= read -r d; do rm -rf "$d"; echo "cleared a kept wall"; done
+: > "$OUT/standin.heard"
+python3 -I "$HERE/standin.py" "$PORT" "$OUT/standin.heard" &
+STANDIN=$!
+trap 'kill "$STANDIN" 2>/dev/null || true' EXIT
 XCB=(-project "$ROOT/Chintan/Chintan.xcodeproj" -scheme Chintan -configuration Debug
      -destination "id=$UDID" -derivedDataPath "$DD" CHINTAN_HOUSE="$LETTERED")
 if ! xcodebuild "${XCB[@]}" -only-testing:ChintanWalk build-for-testing > "$OUT/build.log" 2>&1; then
@@ -58,5 +69,7 @@ walls | while IFS= read -r d; do
     fi
   done
 done
+echo "what the widget asked the stand-in:"
+awk '{print $2, $3}' "$OUT/standin.heard" | sort | uniq -c
 echo "pictures:"
 ls "$OUT"/*.png 2>/dev/null || echo "none"

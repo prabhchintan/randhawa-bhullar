@@ -219,7 +219,7 @@ struct Hanger: TimelineProvider {
 }
 
 // The picture edge to edge, the label bottom right over a short shade the
-// way the walls letter it; a tap opens chintan on the painting alone.
+// way the walls letter it; a tap opens chintan on Home, this work on the wall.
 struct WallFace: View {
     let work: Hung
     @Environment(\.widgetFamily) private var family

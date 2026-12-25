@@ -19,14 +19,22 @@ launches without a restart:
     GET /v1/letter          the letter, its number from LOG.issue (65)
     GET /fx/white.png       a drawing on a white ground, made here
     GET /fx/wide.png        a wide dark picture, made here
-    GET /v1/visitors        the book; empty while LOG.nobody exists
+    GET /fx/river.jpg       a tall painting at its own shape, as a museum serves it
+    GET /v1/visitors        the book; while LOG.nobody exists only the people
+                            of the week before, the newest on the day
+                            home-empty.json names ("Nobody new since Monday")
     GET /v1/visitors/ID     one person, with invented visits
     GET /v1/board           four invented things (the older doors' Home)
+    GET /v1/wall/next       the widget's next work: the shelf's lead, whatever
+                            the frame (the phone's cut, not the house's own
+                            cut for a widget's shape)
+    GET /v1/glance          the widget's peek: an invented line, Imbox and day
     GET /v1/health          ok
     POST anything           200, and the body kept in LOG
 
-The hours in the book are moved so the newest visit is always a few hours
-old. Anything else answers 404, and the app falls back on what it holds.
+The days in the book are moved by whole days, so the newest visit is always
+within the last day or two and every hour stays the waking hour it was
+frozen at. Anything else answers 404, and the app falls back on what it holds.
 
     python3 -I standin.py PORT LOG
 """
@@ -43,8 +51,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = sys.argv[2]
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
-# When the fixtures were frozen; every hour in them is moved from here to now.
+# When the fixtures were frozen; every day in them is moved from here to today.
 FROZEN = 1798205400
+# The newest visit home-empty.json names: the Monday before.
+MONDAY = 1797864480
+
+
+def moved():
+    """Whole days since the fixtures were frozen, in seconds, so an hour of the day stays itself."""
+    return max(0, int(time.time()) - FROZEN) // 86400 * 86400
 
 
 def said(name, default=""):
@@ -71,21 +86,22 @@ def home():
     body["painting"] = dict(shelf()[0])
     if name == "long":
         body["painting"]["title"] += ", the page with the parrot who keeps the merchant's wife at home by telling her stories"
-    moved = int(time.time()) - FROZEN
     for row in body.get("rows", []):
         if "newest" in row:
-            row["newest"] += moved
+            row["newest"] += moved()
     return body
 
 
 def book():
-    if os.path.exists(LOG + ".nobody"):
-        return []
-    moved = int(time.time()) - FROZEN
     people = fixture("visitors.json")["visitors"]
+    if os.path.exists(LOG + ".nobody"):
+        # Nobody new: the two of this week never came, and the next was last here on Monday.
+        people = people[2:]
+        people[0]["first"] = MONDAY - 274
+        people[0]["last"] = MONDAY
     for p in people:
-        p["first"] += moved
-        p["last"] += moved
+        p["first"] += moved()
+        p["last"] += moved()
     return people
 
 
@@ -219,6 +235,9 @@ class Door(BaseHTTPRequestHandler):
             return self.send(200, text.replace("HOUSE/", house + "/").encode())
         if path in ("/fx/white.png", "/fx/wide.png"):
             return self.send(200, picture(path[4:-4]), "image/png")
+        if path == "/fx/river.jpg":
+            with open(os.path.join(FIX, "river-landscape.jpg"), "rb") as f:
+                return self.send(200, f.read(), "image/jpeg")
         if path == "/v1/visitors":
             return self.answer(200, {"visitors": book()})
         if path.startswith("/v1/visitors/"):
@@ -226,6 +245,15 @@ class Door(BaseHTTPRequestHandler):
             return self.answer(200, {"visitor": one}) if one else self.answer(404, {})
         if path == "/v1/board":
             return self.answer(200, {"text": board()})
+        if path == "/v1/wall/next":
+            return self.answer(200, dict(shelf()[0], label="basic"))
+        if path == "/v1/glance":
+            return self.answer(200, {
+                "line": {"kicker": "Paul Baran", "text": "A network with no centre survives the loss of any part"},
+                "mail": {"count": 2, "known": True, "lines": [{"who": "The library", "subject": "Two books are due on Friday"},
+                                                              {"who": "A cousin", "subject": "Photographs from the wedding"}]},
+                "day": {"kicker": "Friday, December 25", "lines": [{"k": "today", "t": "Return the library books", "hot": True},
+                                                                   {"k": "sat", "t": "Post the birthday card"}]}})
         self.answer(404, {})
 
 

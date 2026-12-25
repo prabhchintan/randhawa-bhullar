@@ -65,7 +65,7 @@ struct LetterIssue: Codable, Equatable {
             issue = try? JSONDecoder().decode(LetterIssue.self, from: data)
             // The one issue kept before the shelf began joins it.
             if let issue, !FileManager.default.fileExists(atPath: Self.leaf(issue.issue).path) {
-                try? data.write(to: Self.leaf(issue.issue), options: .atomic)
+                Kept.write(data, to: Self.leaf(issue.issue))
             }
         }
         past = Self.numbers()
@@ -118,8 +118,8 @@ struct LetterIssue: Codable, Equatable {
            (issue?.issue ?? 0) <= fresh.issue, fresh != issue {
             issue = fresh
             older[fresh.issue] = nil
-            try? data.write(to: Self.file, options: .atomic)
-            try? data.write(to: Self.leaf(fresh.issue), options: .atomic)
+            Kept.write(data, to: Self.file)
+            Kept.write(data, to: Self.leaf(fresh.issue))
             for old in Self.numbers().dropFirst(Self.most) {
                 try? FileManager.default.removeItem(at: Self.leaf(old))
                 Self.keep(place: nil, in: old)
@@ -155,6 +155,12 @@ struct LetterView: View {
     @State private var keeping = false
     @State private var closing = false
     @State private var rest: CGFloat?
+    // Where the laid pieces stand, held aside so a scroll redraws nothing.
+    @State private var stood = Stood()
+
+    private final class Stood {
+        var feet: [String: CGFloat] = [:]
+    }
 
     // The letter is one sheet, the way the mail is: the mail's own face (Iowan
     // Old Style), a masthead, the pieces one under another, nothing boxed (his
@@ -212,8 +218,13 @@ struct LetterView: View {
                                 leaf(piece, in: issue)
                             }
                             .id(piece.id)
-                            .onAppear { onScreen[piece.id] = .now; led(issue) }
-                            .onDisappear { settle(piece.id, in: issue); led(issue) }
+                            .background {
+                                GeometryReader { g in
+                                    Color.clear.preference(key: Spans.self, value: [piece.id: g.frame(in: .named("letter")).maxY])
+                                }
+                            }
+                            .onAppear { onScreen[piece.id] = .now }
+                            .onDisappear { settle(piece.id, in: issue) }
                         }
                         ending(issue, proxy)
                             .id("end")
@@ -240,6 +251,12 @@ struct LetterView: View {
                 closing = true
                 dismiss()
             }
+            .onPreferenceChange(Spans.self) { feet in
+                MainActor.assumeIsolated {
+                    stood.feet = feet
+                    if let issue { led(issue) }
+                }
+            }
             .task(id: issue?.issue) { await arrive(proxy) }
         }
         .safeAreaInset(edge: .top, spacing: 0) { band }
@@ -261,11 +278,13 @@ struct LetterView: View {
         }
     }
 
-    // His place: the first piece on the screen, kept as it changes, so even
-    // an app ended by the system returns him to it.
+    // His place: the piece that leads the screen (the first whose foot is
+    // still well below the band), kept as it changes, so even an app ended
+    // by the system returns him to it. Read from where the pieces stand,
+    // never from which the lazy page happens to hold.
     private func led(_ issue: LetterIssue) {
         guard keeping else { return }
-        let first = issue.pieces.first { onScreen[$0.id] != nil }?.id
+        let first = issue.pieces.first { (stood.feet[$0.id] ?? -1) > 96 }?.id
         guard let first, first != lead else { return }
         lead = first
         LetterStore.keep(place: first == issue.pieces.first?.id ? nil : first, in: issue.issue)
@@ -305,6 +324,7 @@ struct LetterView: View {
         }
         lead = nil
         keeping = true
+        led(issue)
     }
 
     private static func staged(_ word: String, in issue: LetterIssue) -> LetterIssue.Piece? {
@@ -326,6 +346,14 @@ struct LetterView: View {
     private func settleAll() {
         guard let issue else { return }
         for id in Array(onScreen.keys) { settle(id, in: issue) }
+    }
+
+    // Where each laid piece's foot stands on the screen.
+    private struct Spans: PreferenceKey {
+        static let defaultValue: [String: CGFloat] = [:]
+        static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+            value.merge(nextValue()) { _, new in new }
+        }
     }
 
     // How far the page's head has been pulled below its place.
@@ -360,8 +388,9 @@ struct LetterView: View {
                 Text(along)
                     .font(.system(size: 11, weight: .medium))
                     .tracking(1.2)
-                    .foregroundStyle(Theme.ink.opacity(0.46))
-                    .accessibilityHidden(true)
+                    .foregroundStyle(Theme.ink.opacity(0.56))
+                    .accessibilityLabel("Piece " + along.replacingOccurrences(of: " OF ", with: " of "))
+                    .accessibilityIdentifier("letter place")
             }
         }
         .padding(.horizontal, 28)
@@ -400,6 +429,8 @@ struct LetterView: View {
         .frame(maxWidth: .infinity)
         .padding(.bottom, 30)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("masthead")
     }
 
     private var headLine: String {
@@ -490,6 +521,7 @@ struct LetterView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("letter turn")
     }
 
     private func kicker(_ text: String) -> some View {
@@ -505,7 +537,25 @@ struct LetterView: View {
         openURL(url)
     }
 
-    // A long piece says how long, once it is two minutes or more.
+    private static func paragraphs(_ body: [String]?) -> [String] {
+        (body ?? []).flatMap { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) } }
+            .filter { !$0.isEmpty }
+    }
+
+    // A talk's own length as its meta line gives it ("58 minutes", "2 hours
+    // 14 minutes"), and the meta with that taken out. A talk says how long
+    // it runs; only a piece that is read says a reading time. Never both.
+    private static func length(_ piece: LetterIssue.Piece) -> (said: String, rest: String)? {
+        let lengthSaid = #/(?:,\s*)?\b(\d+ hours?(?: (?:and )?\d+ min(?:utes)?)?|\d+ min(?:utes)?)\b/#
+        guard piece.kind == "talk", let meta = piece.meta?.plainDashes,
+              let found = meta.firstMatch(of: lengthSaid) else { return nil }
+        var rest = meta
+        rest.removeSubrange(found.range)
+        rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: " ,;"))
+        return (String(found.1), rest)
+    }
+
+    // A long piece that is read says how long, once it is two minutes or more.
     private static func minutes(_ piece: LetterIssue.Piece) -> String? {
         var text: [String] = piece.body ?? []
         text.append(contentsOf: piece.points ?? [])
@@ -529,11 +579,11 @@ struct LetterView: View {
             if let word = piece.kicker, !word.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     kicker(word)
-                    if cut.deep, let long = Self.minutes(piece) {
+                    if cut.deep, let long = Self.length(piece)?.said ?? Self.minutes(piece) {
                         Text("\u{00B7}  " + long.uppercased())
                             .font(.system(size: 11, weight: .medium))
                             .tracking(1.6)
-                            .foregroundStyle(Theme.ink.opacity(0.46))
+                            .foregroundStyle(Theme.ink.opacity(0.6))
                     }
                 }
                 .padding(.bottom, cut.deep ? 10 : 7)
@@ -552,7 +602,7 @@ struct LetterView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if let first = piece.links?.first { open(first, of: piece, in: issue) } }
             }
-            if let meta = piece.meta, !meta.isEmpty {
+            if let meta = Self.length(piece)?.rest ?? piece.meta, !meta.isEmpty {
                 Text(meta.plainDashes)
                     .font(centred ? .system(size: 10.5) : Face.italic(13.5, .footnote))
                     .tracking(centred ? 0.6 : 0)
@@ -561,7 +611,8 @@ struct LetterView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
             }
-            ForEach(Array((piece.body ?? []).enumerated()), id: \.offset) { _, text in
+            // A post's own line breaks are paragraphs here, each with its room.
+            ForEach(Array(Self.paragraphs(piece.body).enumerated()), id: \.offset) { _, text in
                 Text(text.plainDashes)
                     .font(Face.roman(cut.body))
                     .foregroundStyle(Theme.ink)
@@ -613,12 +664,46 @@ struct LetterView: View {
         // His marks on the piece, and on the same line the piece's way out;
         // the opening is the letter's own voice and takes none.
         if piece.kind != "opening" {
+            let brief = Self.brief(piece.links)
+            if !centred, !brief { sources(piece, in: issue) }
             MarkRow(surface: "letter", thing: "\(issue.issue)|\(piece.id)",
-                    title: piece.title ?? piece.kicker ?? piece.kind, url: piece.links?.first?.url ?? "") {
-                if !centred { ways(piece, in: issue) }
+                    title: piece.title ?? piece.kicker ?? piece.kind, url: piece.links?.first?.url ?? "",
+                    startsOpen: eyes == "letter-marks" && piece.id == Self.staged("marks", in: issue)?.id) {
+                if !centred, brief { ways(piece, in: issue) }
             }
             .padding(.top, 4)
         }
+    }
+
+    // Whether a piece's links are short words ("watch", "the page") that
+    // sit at the far end of its mark row; a source named at length (a talk's
+    // whole title) stands on a line of its own under the piece.
+    private static func brief(_ links: [LetterIssue.Piece.Link]?) -> Bool {
+        let shown = (links ?? []).prefix(2)
+        return shown.reduce(0) { $0 + $1.label.count } <= 22 && shown.allSatisfy { $0.label.count <= 16 }
+    }
+
+    private func sources(_ piece: LetterIssue.Piece, in issue: LetterIssue) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array((piece.links ?? []).prefix(3).enumerated()), id: \.offset) { _, link in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(link.label.plainDashes)
+                        .font(Face.italic(14.5, .callout))
+                        .foregroundStyle(Theme.ink.opacity(0.82))
+                        .lineLimit(1)
+                    Text("\u{2197}")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.gilt)
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { open(link, of: piece, in: issue) }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isLink)
+            }
+        }
+        .padding(.top, 10)
     }
 
     // A piece's links, lettered at the far end of its mark row.
@@ -633,6 +718,7 @@ struct LetterView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                     .onTapGesture { open(link, of: piece, in: issue) }
+                    .accessibilityLabel(link.label)
                     .accessibilityAddTraits(.isLink)
             }
         }

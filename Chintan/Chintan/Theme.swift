@@ -21,10 +21,6 @@ enum Theme {
     static let lampBlack: Color = Color(red: 0.071, green: 0.067, blue: 0.063)
     static let giltOnArt: Color = Color(red: 0.788, green: 0.647, blue: 0.373)
 
-    static func title(_ style: Font.TextStyle = .title2) -> Font {
-        .system(style, design: .serif).weight(.semibold)
-    }
-
     // A wall label: small serif capitals, tracked.
     static func label(_ style: Font.TextStyle = .footnote) -> Font {
         .system(style, design: .serif).smallCaps()
@@ -560,36 +556,6 @@ extension View {
                 .fill(Theme.plaque.opacity(0.97))
         }
         .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.gilt.opacity(0.55), lineWidth: 0.5))
-    }
-
-    // A name lettered on the art stands on a small mount of smoked glass,
-    // square cornered like a wall label, so a bright passage of the picture
-    // (a face, a sky) never swallows it; the picture is still seen through.
-    func mount() -> some View {
-        padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Theme.lampBlack.opacity(0.42))
-                    .environment(\.colorScheme, .dark)
-                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            }
-    }
-
-    // A scroll that dissolves into the painting at its edges instead of
-    // sliding hard under the bars. The foot eases out and is clear for its
-    // last stretch, so no half-lettered line sits on the bar's edge.
-    func fadedEdges(top: CGFloat = 24, bottom: CGFloat = 28) -> some View {
-        mask {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top)
-                Color.black
-                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.5), location: 0.4),
-                                       .init(color: .black.opacity(0.1), location: 0.75), .init(color: .clear, location: 0.92)],
-                               startPoint: .top, endPoint: .bottom).frame(height: bottom)
-            }
-        }
     }
 }
 

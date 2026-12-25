@@ -1,8 +1,11 @@
 # The house's eyes on chintan, the private app: build for the simulator on
 # yantar, photograph the fixed set of plates in light and dark against a
 # stand-in house of frozen bodies (Chintan/scripts/see.sh), and hand the
-# pictures back as an artifact. Then the Mac wall is built, and only built,
-# so one run says whether both still compile.
+# pictures back as an artifact. With `walk`, the hands too: the XCUITest walk
+# through the whole shell against the same stand-in (Chintan/scripts/walk.sh),
+# its checks printed and its pictures handed back. Then the Mac wall is
+# built, and only built, so one run says whether both still compile. Nothing
+# here ships, installs or asks the real house.
 name: screens
 
 on:
@@ -16,6 +19,14 @@ on:
         description: "the widgets instead: the gallery at each size and one standing (widget.sh)"
         default: false
         type: boolean
+      walk:
+        description: "the walk too: the shell end to end against the stand-in house (walk.sh)"
+        default: false
+        type: boolean
+      looks:
+        description: "take the plates (off: the walk or the Mac build alone)"
+        default: true
+        type: boolean
       mac:
         description: "build the Mac wall too (build only, nothing opened or installed)"
         default: true
@@ -28,12 +39,13 @@ concurrency:
 jobs:
   screens:
     runs-on: [self-hosted, macOS, yantar]
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - name: Look
+        if: ${{ inputs.looks || inputs.widget }}
         env:
           CHINTAN_HOUSE: ${{ secrets.CHINTAN_HOUSE }}
           TABS: ${{ inputs.tabs }}
@@ -52,6 +64,19 @@ jobs:
             ${{ runner.temp }}/shots/*.asked
             ${{ runner.temp }}/shots/kept.txt
           retention-days: 3
+      - name: Walk
+        if: ${{ always() && inputs.walk && !inputs.widget }}
+        run: bash Chintan/scripts/walk.sh "$RUNNER_TEMP/walk"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.walk && !inputs.widget }}
+        with:
+          name: walk
+          path: |
+            ${{ runner.temp }}/walk/shots/*.png
+            ${{ runner.temp }}/walk/results.tsv
+            ${{ runner.temp }}/walk/audit.tsv
+            ${{ runner.temp }}/walk/audit-waived.tsv
+          retention-days: 3
       - name: The Mac wall builds
         if: ${{ always() && inputs.mac && !inputs.widget }}
         run: |
@@ -61,4 +86,4 @@ jobs:
           }
       - name: Sweep
         if: always()
-        run: rm -rf "$RUNNER_TEMP/shots" "$RUNNER_TEMP/wall"
+        run: rm -rf "$RUNNER_TEMP/shots" "$RUNNER_TEMP/wall" "$RUNNER_TEMP/walk"

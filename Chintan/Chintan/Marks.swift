@@ -18,7 +18,6 @@ import SwiftUI
     private static let waitingKey = "marks.waiting"
     // The house's eyes leave no marks.
     private static let quiet = ProcessInfo.processInfo.arguments.contains("--house")
-        || ProcessInfo.processInfo.arguments.contains("--self-walk")
 
     private init() {
         held = Set(UserDefaults.standard.stringArray(forKey: Self.heldKey) ?? [])
@@ -120,12 +119,14 @@ struct MarkRow<Trailing: View>: View {
     let title: String
     var url: String = ""
     var ink: Color = Theme.ink
+    var startsOpen = false
     // What stands at the row's far end (a piece's links), on the same line.
     @ViewBuilder var trailing: () -> Trailing
 
     @ObservedObject private var marks = Marks.shared
-    // The second half, opened by a hold; `--open letter-marks` opens it for the house's eyes.
-    @State private var open = ProcessInfo.processInfo.arguments.contains("letter-marks")
+    // The second half, opened by a hold on this row and on no other;
+    // `startsOpen` stands one row open for the house's eyes.
+    @State private var open = false
     @State private var writing = false
     @State private var words = ""
     @State private var said = false
@@ -135,7 +136,8 @@ struct MarkRow<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 0) {
                 word("More", mark: "more", says: "More of this")
-                word(marks.has(surface, thing, "keep") ? "Kept" : "Keep", mark: "keep", says: "Keep")
+                word(marks.has(surface, thing, "keep") ? "Kept" : "Keep", mark: "keep",
+                     says: marks.has(surface, thing, "keep") ? "Kept" : "Keep")
                 if open {
                     word("Less", mark: "less", says: "Less of this")
                         .transition(.opacity)
@@ -146,6 +148,7 @@ struct MarkRow<Trailing: View>: View {
                         }
                         .accessibilityLabel("Say something about this")
                         .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("mark say")
                         .transition(.opacity)
                 }
                 Spacer(minLength: 8)
@@ -164,6 +167,7 @@ struct MarkRow<Trailing: View>: View {
                         .foregroundStyle(ink)
                         .lineLimit(1...5)
                         .focused($focused)
+                        .accessibilityLabel("A word on this")
                     Text("SEND")
                         .font(.system(size: 11, weight: .medium))
                         .tracking(1.4)
@@ -177,6 +181,7 @@ struct MarkRow<Trailing: View>: View {
                             focused = false
                             withAnimation(.snappy) { writing = false; said = true }
                         }
+                        .accessibilityLabel("Send")
                         .accessibilityAddTraits(.isButton)
                 }
                 .padding(.vertical, 10)
@@ -185,6 +190,7 @@ struct MarkRow<Trailing: View>: View {
                 .padding(.bottom, 8)
             }
         }
+        .onAppear { if startsOpen { open = true } }
         .sensoryFeedback(.selection, trigger: marks.held.count)
         .sensoryFeedback(.impact(flexibility: .soft), trigger: open)
         .accessibilityAction(named: open ? "Fewer marks" : "More marks: less, and a word") { unfold() }
@@ -205,16 +211,20 @@ struct MarkRow<Trailing: View>: View {
             .onLongPressGesture(minimumDuration: 0.35) { unfold() }
             .accessibilityLabel(says)
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { marks.toggle(surface, thing, mark, title: title, url: url) }
+            .accessibilityIdentifier("mark " + mark)
     }
 
     private func lettered(_ name: String, lit: Bool) -> some View {
         Text(name.uppercased())
-            .font(.system(size: 11.5, weight: lit ? .semibold : .medium))
+            .font(.system(size: 11.5, weight: lit ? .bold : .medium))
             .tracking(1.6)
-            .foregroundStyle(lit ? Theme.gilt : ink.opacity(0.64))
-            .padding(.bottom, 3)
+            // Ink a strict eye passes on bone and on lamp black; given, the
+            // word turns gilt and heavier over a firm gilt rule.
+            .foregroundStyle(lit ? Theme.gilt : ink.opacity(0.84))
+            .padding(.bottom, 4)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.gilt.opacity(lit ? 0.9 : 0)).frame(height: 0.75)
+                Rectangle().fill(Theme.gilt.opacity(lit ? 1 : 0)).frame(height: 1.25)
             }
             .padding(.trailing, 22)
             .frame(minHeight: 44, alignment: .leading)
@@ -224,6 +234,6 @@ struct MarkRow<Trailing: View>: View {
 
 extension MarkRow where Trailing == EmptyView {
     init(surface: String, thing: String, title: String, url: String = "", ink: Color = Theme.ink) {
-        self.init(surface: surface, thing: thing, title: title, url: url, ink: ink) { EmptyView() }
+        self.init(surface: surface, thing: thing, title: title, url: url, ink: ink, trailing: { EmptyView() })
     }
 }

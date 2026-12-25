@@ -20,9 +20,6 @@ struct ChintanApp: App {
         // An address typed before the widget shared it is moved into the
         // shared group once, so the widget reads the house the app does.
         Keychain.keepAfterFirstUnlock()
-        if args.contains("--hitches") {
-            HitchMeter.shared.start()
-        }
         // Made at launch, so a wake for a move or for Health finds its delegate.
         // The phone's senses are the phone's: the Mac is a wall and tells the
         // house nothing of where, how or what.
@@ -67,35 +64,5 @@ struct ChintanApp: App {
         #if targetEnvironment(macCatalyst)
         .commands { WallMenu() }
         #endif
-    }
-}
-
-// The hitch meter, for the walk only (launched with --hitches; a phone never
-// is). The simulator has no Instruments hitches, so the app times its own
-// frames: a frame that lands more than half a frame late is a hitch, and its
-// lateness is written with the wall clock to Caches/hitches.tsv.
-final class HitchMeter: NSObject {
-    static let shared = HitchMeter()
-    private var link: CADisplayLink?
-    private var last: CFTimeInterval = 0
-    private var file: FileHandle?
-
-    func start() {
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let url = caches.appendingPathComponent("hitches.tsv")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        file = try? FileHandle(forWritingTo: url)
-        let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        link.add(to: .main, forMode: .common)
-        self.link = link
-    }
-
-    @objc private func frame(_ link: CADisplayLink) {
-        defer { last = link.timestamp }
-        guard last > 0, link.duration > 0 else { return }
-        let late = (link.timestamp - last) - link.duration
-        guard late > link.duration / 2 else { return }
-        let line = String(format: "%.3f\t%.1f\n", Date().timeIntervalSince1970, late * 1000)
-        file?.write(Data(line.utf8))
     }
 }

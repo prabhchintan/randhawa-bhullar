@@ -111,8 +111,6 @@ extension HouseClient {
         }
     }
 
-    var yours: [HouseClient.Mirror.Yours] { mirror?.yours ?? [] }
-
     // Read again when asked, never twice inside twenty seconds unless forced.
     func read(force: Bool = false) async {
         guard !reading, force || Date.now.timeIntervalSince(readAt) > 20 else { return }
@@ -125,7 +123,7 @@ extension HouseClient {
             let fresh = try await HouseClient(baseAddress: address).mirror()
             readAt = .now
             if fresh != mirror { withAnimation(.smooth) { mirror = fresh } }
-            if let data = try? JSONEncoder().encode(fresh) { try? data.write(to: Self.file, options: .atomic) }
+            if let data = try? JSONEncoder().encode(fresh) { Kept.write(data, to: Self.file) }
         } catch {
             // A quiet house leaves the mirror as it was kept.
         }
@@ -172,9 +170,8 @@ extension HouseClient {
         return f
     }()
 
-    // The house's eyes and the walk leave no taps.
+    // The house's eyes leave no taps.
     private static let quiet = ProcessInfo.processInfo.arguments.contains("--house")
-        || ProcessInfo.processInfo.arguments.contains("--self-walk")
 
     private init() {
         waiting = (try? Data(contentsOf: Self.file)).flatMap { try? JSONDecoder().decode([Tap].self, from: $0) } ?? []
@@ -182,7 +179,7 @@ extension HouseClient {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(waiting) else { return }
-        try? data.write(to: Self.file, options: .atomic)
+        Kept.write(data, to: Self.file)
     }
 
     func note(_ what: String, id: String? = nil, secs: Double? = nil) {

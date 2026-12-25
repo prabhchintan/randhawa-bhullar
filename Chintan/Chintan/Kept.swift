@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // What the phone keeps so the app opens whole with no house in reach: the
 // paintings, the line, Home's words, the letters and their pictures, the
@@ -31,6 +32,21 @@ enum Kept {
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
         return url
+    }
+
+    // A write that says when it fails: what the phone could not keep is in
+    // the phone's own log, by the file's name, never dropped in silence.
+    private static let log = Logger(subsystem: "Prabhchintan.Chintan", category: "kept")
+
+    @discardableResult
+    static func write(_ data: Data, to url: URL) -> Bool {
+        do {
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            log.error("could not keep \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return false
+        }
     }
 
     private static func adopt(_ name: String, to url: URL) {

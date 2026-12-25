@@ -23,23 +23,26 @@
 #   letter          the letter's masthead
 #   letter@deep     a long piece (a talk)
 #   letter@picks    a run of short picks
-#   letter@picture  a piece with a picture on a white ground
+#   letter@picture  a piece with a picture on a white ground, its sources
+#                   named at length under it
+#   letter@x        a post, its own line breaks kept as paragraphs
 #   letter@end      the letter's end: the colophon and the way to the one before
 #   letter@marks    a pick marked more and kept, the row's second half open
 #   letter@place    the letter reopened where he left it
 #   book            the guest book
 #   book@person     one person's visits
-#   book@nobody     the book with nobody new
+#   book@nobody     the book with nobody new: Home's own sentence, the
+#                   earlier people still beneath it
 #   settings        the Settings sheet
+#   home+large      Home at the largest standard text size
+#   letter@deep+large   the long piece at the largest standard text size
+# Any look takes +large; the size goes back to normal after it.
 # Any other NAME@WORD launches Home with `--open WORD`; settings@senses,
 # settings@motion, settings@apps and settings@foot open the sheet there.
 #
 #   bash Chintan/scripts/see.sh --signed OUTDIR ...  signed to run locally, so the app
 #                                                    has a Keychain in the simulator
-#   bash Chintan/scripts/see.sh --large OUTDIR ...   at the largest accessibility
-#                                                    text size, then back to normal
 #   bash Chintan/scripts/see.sh --walk [OUTDIR]      the walk instead (walk.sh)
-#   bash Chintan/scripts/see.sh --hitches OUTDIR [RUNS]   the hitch numbers (walk.sh)
 #   bash Chintan/scripts/see.sh --wall [--build] OUTDIR   the Mac wall instead (wall.sh)
 #   bash Chintan/scripts/see.sh --widget OUTDIR      the widget (widget.sh)
 #
@@ -49,15 +52,12 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 case "${1:-}" in
   --walk) shift; exec bash "$HERE/walk.sh" "$@" ;;
-  --hitches) shift; exec bash "$HERE/walk.sh" --hitches "$@" ;;
   --wall) shift; exec bash "$HERE/wall.sh" "$@" ;;
   --widget) shift; exec bash "$HERE/widget.sh" "$@" ;;
 esac
 if [ "${1:-}" = "--signed" ]; then SEE_SIGN=1; shift; fi
-TEXT=large
-if [ "${1:-}" = "--large" ]; then TEXT=accessibility-extra-extra-extra-large; shift; fi
 OUT=${1:?usage: see.sh OUTDIR [look ...]}; shift
-LOOKS=${*:-home home@long home@empty home@away home@pale home@dark home@line home@label home@alone home@old letter letter@deep letter@picks letter@picture letter@end letter@marks letter@place book book@person book@nobody settings}
+LOOKS=${*:-home home@long home@empty home@away home@pale home@dark home@line home@label home@alone home@old letter letter@deep letter@picks letter@picture letter@x letter@end letter@marks letter@place book book@person book@nobody settings home+large home@long+large letter@deep+large}
 ROOT=$(cd "$HERE/../.." && pwd)
 DD=${SEE_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/chintan-see}
 DEVICE=${SEE_DEVICE:-iPhone 16 Pro}
@@ -91,7 +91,7 @@ xcrun simctl bootstatus "$UDID" -b >/dev/null
 xcrun simctl terminate "$UDID" "$APPID" 2>/dev/null || true
 xcrun simctl uninstall "$UDID" "$APPID" 2>/dev/null || true
 xcrun simctl install "$UDID" "$DD/Build/Products/Debug-iphonesimulator/Chintan.app"
-xcrun simctl ui "$UDID" content_size "$TEXT"
+xcrun simctl ui "$UDID" content_size large
 xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 2>/dev/null || true
 
 HEARD="$OUT/standin.heard"
@@ -135,7 +135,12 @@ for mode in light dark; do
   sleep 2
   HELD=$(xcrun simctl ui "$UDID" appearance)
   [ "$HELD" = "$mode" ] || { echo "the simulator held $HELD, not $mode"; exit 1; }
-  for look in $LOOKS; do
+  for name in $LOOKS; do
+    # NAME+large: the same look at the largest standard text size.
+    look=${name%+large}
+    TEXT=large
+    [ "$look" != "$name" ] && TEXT=extra-extra-extra-large
+    xcrun simctl ui "$UDID" content_size "$TEXT"
     HOUSE="127.0.0.1:$PORT"
     DAY=2026-12-25
     ARGS=()
@@ -157,7 +162,7 @@ for mode in light dark; do
       letter@*) ARGS=(--open "letter-${look#letter@}") ;;
       book) ARGS=(--open book) ;;
       book@person) ARGS=(--open person) ;;
-      book@nobody) steer nobody 1; ARGS=(--open book) ;;
+      book@nobody) steer home empty; steer nobody 1; ARGS=(--open book) ;;
       settings) ARGS=(--settings) ;;
       settings@*) ARGS=(--settings --open "${look#settings@}") ;;
       *@*) ARGS=(--open "${look#*@}") ;;
@@ -172,8 +177,8 @@ for mode in light dark; do
     : > "$HEARD"
     launch "$HOUSE" --today "$DAY" -letter.opened 64 "${ARGS[@]+"${ARGS[@]}"}"
     sleep "${SEE_WAIT:-7}"
-    xcrun simctl io "$UDID" screenshot "$OUT/$look-$mode.png" >/dev/null
-    awk '{print $2, $3}' "$HEARD" | sort | uniq -c > "$OUT/$look-$mode.asked"
+    xcrun simctl io "$UDID" screenshot "$OUT/$name-$mode.png" >/dev/null
+    awk '{print $2, $3}' "$HEARD" | sort | uniq -c > "$OUT/$name-$mode.asked"
   done
 done
 xcrun simctl terminate "$UDID" "$APPID" 2>/dev/null || true

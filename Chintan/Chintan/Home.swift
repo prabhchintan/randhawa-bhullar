@@ -43,28 +43,113 @@ enum Eyes {
     }()
 }
 
-// The longest run of whole words that sets within so many lines: a line of
-// the day is never cut mid-word and never ends in three dots; what does not
-// fit waits one tap away, in the line's own plaque.
+// How words are cut to their room on Home. A line of the day is never cut
+// mid-word and never ends in three dots: it ends on a clause when one falls
+// near, and what does not fit waits one tap away, in the line's own plaque.
+// A row's sub is one line, ended on a whole phrase.
 enum Fit {
-    static func words(_ text: String, font: UIFont, width: CGFloat, lines: Int) -> String {
-        let most = ceil(font.lineHeight * CGFloat(lines)) + 1
-        func tall(_ s: String) -> CGFloat {
-            (s as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                         options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                         attributes: [.font: font], context: nil).height
+    // Small words a cut never ends on.
+    private static let loose: Set<String> = ["a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "from",
+                                             "and", "or", "but", "than", "that", "which", "who", "what", "is", "are", "was",
+                                             "their", "his", "her", "its", "they", "he", "she", "it", "as", "so", "any", "may"]
+
+    private static func tall(_ s: NSAttributedString, _ width: CGFloat) -> CGFloat {
+        s.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                       options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height
+    }
+
+    private static func wide(_ s: String, _ font: UIFont) -> CGFloat {
+        ceil((s as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    // The words with whatever trails loosely taken off: a comma, a small word.
+    private static func tidy(_ words: ArraySlice<Substring>) -> ArraySlice<Substring> {
+        var kept = words
+        while kept.count > 1, let last = kept.last,
+              loose.contains(last.lowercased().trimmingCharacters(in: .punctuationCharacters)) {
+            kept = kept.dropLast()
         }
-        if tall(text) <= most { return text }
+        return kept
+    }
+
+    private static func said(_ words: ArraySlice<Substring>) -> String {
+        var cut = words.joined(separator: " ")
+        while let last = cut.last, ",;:\u{00B7} ".contains(last) { cut.removeLast() }
+        return cut
+    }
+
+    // The line within so many lines. Whole when it fits; else the longest
+    // run of whole words that leaves room for `tail` (the small gilt word
+    // that says more waits), ended on a clause or a sentence when one closes
+    // within the last line and a half. The second value says it was cut.
+    static func line(_ text: String, font: UIFont, width: CGFloat, lines: Int,
+                     tail: String, tailFont: UIFont) -> (String, Bool) {
+        let most = ceil(font.lineHeight * CGFloat(lines)) + 1
+        if tall(NSAttributedString(string: text, attributes: [.font: font]), width) <= most { return (text, false) }
         let words = text.split(separator: " ")
+        func fits(_ n: Int) -> Bool {
+            let s = NSMutableAttributedString(string: words[..<n].joined(separator: " "), attributes: [.font: font])
+            s.append(NSAttributedString(string: tail, attributes: [.font: tailFont, .kern: 1.6]))
+            return tall(s, width) <= most
+        }
         var low = 1
         var high = words.count
         while low < high {
             let mid = (low + high + 1) / 2
-            if tall(words[..<mid].joined(separator: " ")) <= most { low = mid } else { high = mid - 1 }
+            if fits(mid) { low = mid } else { high = mid - 1 }
         }
-        var cut = words[..<low].joined(separator: " ")
-        while let last = cut.last, ",;:\u{00B7}".contains(last) || last == " " { cut.removeLast() }
-        return cut
+        // A clause that closes near the end is the better place to stop.
+        let whole = words[..<low].joined(separator: " ").count
+        let reach = Int(Double(whole) / Double(lines) * 1.5)
+        var at = low
+        var gone = 0
+        while at > 1, gone <= reach {
+            if let last = words[at - 1].last, ".,;:!?".contains(last) {
+                return (said(words[..<at]), true)
+            }
+            gone += words[at - 1].count + 1
+            at -= 1
+        }
+        return (said(tidy(words[..<low])), true)
+    }
+
+    // One line of a row: whole when it fits; else whole words, ended at the
+    // last comma, colon or middle dot when one falls in its second half, and
+    // never on a small word.
+    static func phrase(_ text: String, font: UIFont, width: CGFloat) -> String {
+        if wide(text, font) <= width { return text }
+        let words = text.split(separator: " ")
+        var n = words.count
+        while n > 1, wide(words[..<n].joined(separator: " "), font) > width { n -= 1 }
+        let fit = words[..<n]
+        let half = fit.joined(separator: " ").count / 2
+        var at = n
+        var gone = 0
+        while at > 1, gone <= half {
+            let word = words[at - 1]
+            if word == "\u{00B7}" { return said(words[..<(at - 1)]) }
+            if let last = word.last, ",;:".contains(last) { return said(words[..<at]) }
+            gone += word.count + 1
+            at -= 1
+        }
+        return said(tidy(fit))
+    }
+
+    // The visitors' places: two only when both fit on the line, else the
+    // first and how many more came.
+    static func places(_ sub: String, count: Int, font: UIFont, width: CGFloat) -> String {
+        if wide(sub, font) <= width { return sub }
+        let dot = " \u{00B7} "
+        guard let first = sub.components(separatedBy: dot).first, !first.isEmpty else { return phrase(sub, font: font, width: width) }
+        let others = max(count - 1, 1)
+        let f = NumberFormatter()
+        f.numberStyle = .spellOut
+        let more = "and \(f.string(from: others as NSNumber) ?? "\(others)") more"
+        for name in [first, first.components(separatedBy: ", ").first ?? first] {
+            let both = name + dot + more
+            if wide(both, font) <= width { return both }
+        }
+        return phrase(first, font: font, width: width)
     }
 
     // The serif at a size, upright or italic, as UIKit measures it.
@@ -330,11 +415,20 @@ struct HomeView: View {
     @State private var showSettings = ProcessInfo.processInfo.arguments.contains("--settings")
     // How tall the legend stands, so the shade begins a little above it.
     @State private var legendHeight: CGFloat = 320
-    @ScaledMetric(relativeTo: .title3) private var lineSize: CGFloat = 20
-    @ScaledMetric(relativeTo: .footnote) private var subSize: CGFloat = 13
+    @Environment(\.dynamicTypeSize) private var textSize
+    // Sizes that grow with his text size as far as Home does (the largest
+    // standard size) and no further, like the lettering they sit beside.
+    private var lineSize: CGFloat { scaled(20, .title3) }
+    private var subSize: CGFloat { scaled(13, .footnote) }
+    private var titleSize: CGFloat { scaled(17, .body) }
+    private var labelColumn: CGFloat { scaled(80, .caption2) }
+
+    private func scaled(_ base: CGFloat, _ style: UIFont.TextStyle) -> CGFloat {
+        let held = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(textSize, .xxxLarge)))
+        return UIFontMetrics(forTextStyle: style).scaledValue(for: base, compatibleWith: held)
+    }
 
     private static let margin: CGFloat = 22
-    private static let labelColumn: CGFloat = 80
     private var measure: CGFloat { UIScreen.main.bounds.width - Self.margin * 2 }
 
     var body: some View {
@@ -359,7 +453,9 @@ struct HomeView: View {
         }
         // Home is lettered on the painting, so it is night here in either mode.
         .environment(\.colorScheme, .dark)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        // Home grows to the largest standard text and holds there, so the
+        // legend never takes the painting.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .sensoryFeedback(.impact(flexibility: .soft), trigger: labelOpen) { _, now in now }
         .onChange(of: showVisitors) { _, now in if now { Taps.shared.begin("book") } else { Taps.shared.end("book") } }
         .fullScreenCover(isPresented: $showLetter) {
@@ -371,9 +467,9 @@ struct HomeView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSettings) {
-            // The sheet hangs on the same painting.
+            // Settings stands on the letter's paper, in the phone's own light or dark.
             SettingsView()
-                .environmentObject(gallery)
+                .presentationBackground(Theme.plaque)
         }
     }
 
@@ -398,6 +494,7 @@ struct HomeView: View {
             )
             .accessibilityElement()
             .accessibilityLabel(gallery.painting?.title ?? "The painting")
+            .accessibilityAddTraits(.isImage)
             .accessibilityHint("Double tap twice to see the painting alone")
             .accessibilityAction(named: "The painting alone") { alone = true }
             .accessibilityIdentifier("painting")
@@ -465,23 +562,61 @@ struct HomeView: View {
     }
 
     // The date, a middle dot, whose line it is: one row of small gilt
-    // capitals. Words kept from a day gone by, with the house out of reach,
-    // say so here and nowhere else: "from" and their own day, a shade quieter.
+    // capitals, always one line. A long name gives way by rule: the house's
+    // own short form when it sends one, then the name's first clause ("PAUL
+    // BARAN" of "PAUL BARAN, 1926 TO 2011"), then the date in short. Words
+    // kept from a day gone by, with the house out of reach, say so here and
+    // nowhere else: "from" and their own day, a shade quieter.
     private func kicker(_ line: HomeBody.Line?) -> some View {
         let day = home.body?.dateWords ?? Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())
-        let date = (home.stale ? "from " : "") + day
-        let whose = line?.kicker.plainDashes ?? ""
-        return (Text(date.uppercased()).foregroundStyle(home.stale ? Theme.bone.opacity(0.72) : Theme.giltOnArt)
-                + Text(whose.isEmpty ? "" : "  \u{00B7}  " + whose.uppercased()).foregroundStyle(Theme.giltOnArt))
-            .font(.system(.caption2, design: .serif).weight(.medium))
-            .tracking(1.2)
-            .fixedSize(horizontal: false, vertical: true)
-            .shadow(color: .black.opacity(0.6), radius: 3)
-            .accessibilityIdentifier("date")
+        let from = home.stale ? "from " : ""
+        let whose = (line?.kicker.plainDashes ?? "").uppercased()
+        let clause = whose.components(separatedBy: ", ").first ?? whose
+        let short = (line?.kickerShort?.plainDashes ?? "").uppercased()
+        var names: [String] = [whose]
+        for name in [short, clause] where !name.isEmpty && !names.contains(name) { names.append(name) }
+        let brief = Self.brief(day)
+        // Each way of saying it, longest first; the first that fits one line stands.
+        var tries = names.map { (day, $0) } + names.dropFirst().map { (brief, $0) }
+        tries.append((brief, Fit.phrase(clause, font: Fit.serif(11), width: measure * 0.5)))
+        let last = tries.count - 1
+        func one(_ n: Int) -> some View { kickerText(from + tries[min(n, last)].0, tries[min(n, last)].1) }
+        return ViewThatFits(in: .horizontal) {
+            one(0)
+            one(1)
+            one(2)
+            one(3)
+            one(4)
+            one(5)
+            kickerText(from + brief, "")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(whose.isEmpty ? from + day : from + day + ", " + whose.capitalized)
+        .accessibilityIdentifier("date")
     }
 
-    // Home's one line, whole: up to four lines of the italic, ending on a
-    // whole word. Tapped, it stands on its plaque with the longer telling
+    private func kickerText(_ date: String, _ whose: String) -> some View {
+        (Text(date.uppercased()).foregroundStyle(home.stale ? Theme.bone.opacity(0.78) : Theme.giltOnArt)
+         + Text(whose.isEmpty ? "" : "  \u{00B7}  " + whose).foregroundStyle(Theme.giltOnArt))
+            .font(.system(.caption2, design: .serif).weight(.semibold))
+            .tracking(1.2)
+            .lineLimit(1)
+            .fixedSize()
+            .shadow(color: .black.opacity(0.75), radius: 2.5)
+    }
+
+    // "Friday, December 25" in short: "Fri, Dec 25".
+    static func brief(_ day: String) -> String {
+        day.split(separator: " ").map { word -> String in
+            let bare = word.trimmingCharacters(in: .punctuationCharacters)
+            guard bare.count > 3, bare.allSatisfy(\.isLetter) else { return String(word) }
+            return word.replacingOccurrences(of: bare, with: String(bare.prefix(3)))
+        }.joined(separator: " ")
+    }
+
+    // Home's one line, whole: up to four lines of the italic; a longer one
+    // ends on a clause and the small gilt word MORE. Tapped, it stands on its plaque with the longer telling
     // and his marks; again, it folds.
     private func theLine(_ line: HomeBody.Line) -> some View {
         VStack(alignment: .leading, spacing: lineOpen ? 6 : 7) {
@@ -502,12 +637,13 @@ struct HomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 MarkRow(surface: "line", thing: line.thing, title: line.text)
             } else {
-                Text(Fit.words(line.text.plainDashes, font: Fit.serif(lineSize, italic: true), width: measure, lines: 4))
-                    .font(.system(size: lineSize, design: .serif).italic())
-                    .foregroundStyle(Theme.bone.opacity(0.96))
+                // Cut, it closes on a small gilt word, set like the other
+                // small capitals: the rest is one tap away. Never dots.
+                lineText(line.text.plainDashes)
                     .lineSpacing(1)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.55), radius: 4)
+                    .accessibilityLabel(line.text.plainDashes)
             }
         }
         .padding(.horizontal, lineOpen ? 16 : 0)
@@ -532,8 +668,19 @@ struct HomeView: View {
         }
         .accessibilityElement(children: lineOpen ? .contain : .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(lineOpen ? "Folds it" : "Opens the whole of it")
+        .accessibilityHint(lineOpen ? "Folds it" : "Opens the whole of it, with your marks")
         .accessibilityIdentifier("line")
+    }
+
+    private func lineText(_ whole: String) -> Text {
+        let (cut, more) = Fit.line(whole, font: Fit.serif(lineSize, italic: true), width: measure, lines: 4,
+                                   tail: "   MORE", tailFont: Fit.serif(11))
+        let said = Text(cut).font(.system(size: lineSize, design: .serif).italic()).foregroundStyle(Theme.bone.opacity(0.96))
+        guard more else { return said }
+        return said + Text("\u{2002}\u{2009}MORE")
+            .font(.system(.caption2, design: .serif).weight(.semibold))
+            .tracking(1.6)
+            .foregroundStyle(Theme.giltOnArt)
     }
 
     private func foldLine() {
@@ -542,28 +689,38 @@ struct HomeView: View {
     }
 
     // One row of words: the gilt label, the title, the italic under it, and
-    // a small gilt mark at the far end when the row opens something.
+    // a small gilt mark at the far end when the row opens something. Label,
+    // title and mark sit on one baseline, the labels in one column; at the
+    // largest text the label stands over its title, so neither is clipped.
     private func wordRow(_ row: HomeBody.Row) -> some View {
         let opens = row.key == "letter" || row.key == "visitors" || row.key == "settings" || row.url != nil
         let unread = row.key == "letter" && (row.issue ?? 0) > letter.opened
-        let width = measure - Self.labelColumn - (opens ? 20 : 0)
+        let stacked = textSize >= .xxLarge
+        let width = measure - (stacked ? 0 : labelColumn) - (opens ? 20 : 0)
+        let title = Fit.phrase((row.title + (unread ? ", unread" : "")).plainDashes, font: Fit.serif(titleSize), width: width)
+        let name = Text(row.label.uppercased())
+            .font(.system(.caption2, design: .serif).weight(.semibold))
+            .tracking(1.6)
+            .foregroundStyle(Theme.giltOnArt)
+            .lineLimit(1)
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(row.label.uppercased())
-                .font(.system(.caption2, design: .serif).weight(.medium))
-                .tracking(1.6)
-                .foregroundStyle(Theme.giltOnArt)
-                .lineLimit(1)
-                .frame(width: Self.labelColumn, alignment: .leading)
+            if !stacked { name.frame(width: labelColumn, alignment: .leading) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(Fit.words((row.title + (unread ? ", unread" : "")).plainDashes, font: Fit.serif(17), width: width, lines: 1))
-                    .font(.system(size: 17, design: .serif))
+                if stacked { name.padding(.bottom, 2) }
+                Text(title)
+                    .font(.system(size: titleSize, design: .serif))
                     .foregroundStyle(Theme.bone)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
                 if let sub = row.sub, !sub.isEmpty {
-                    Text(Fit.words(sub.plainDashes, font: Fit.serif(subSize, italic: true), width: width, lines: 2))
+                    // One line, ended on a whole phrase; the visitors' two
+                    // places only when both fit.
+                    let face = Fit.serif(subSize, italic: true)
+                    Text(row.key == "visitors"
+                         ? Fit.places(sub.plainDashes, count: row.count ?? 2, font: face, width: width - 2)
+                         : Fit.phrase(sub.plainDashes, font: face, width: width - 2))
                         .font(.system(size: subSize, design: .serif).italic())
-                        .foregroundStyle(Theme.bone.opacity(0.76))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(Theme.bone.opacity(0.8))
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
@@ -571,24 +728,33 @@ struct HomeView: View {
                 Text("\u{203A}")
                     .font(.system(size: 20, design: .serif))
                     .foregroundStyle(Theme.giltOnArt)
+                    .frame(width: 16, alignment: .trailing)
                     .accessibilityHidden(true)
             }
         }
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard opens else { return }
-            switch row.key {
-            case "letter": showLetter = true
-            case "visitors": showVisitors = true
-            case "settings": showSettings = true
-            default: if let url = row.url.flatMap(URL.init(string:)) { openURL(url) }
-            }
-        }
-        .accessibilityElement(children: .combine)
+        .onTapGesture { open(row) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([row.label.capitalized, row.title + (unread ? ", unread" : ""), row.sub ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: ". ").plainDashes)
         .accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityAction { open(row) }
         .accessibilityIdentifier(row.key)
+    }
+
+    // What a row opens: the letter, the book, Settings, or the page the
+    // house named. A row with nothing behind it (a thing due) opens nothing.
+    private func open(_ row: HomeBody.Row) {
+        switch row.key {
+        case "letter": showLetter = true
+        case "visitors": showVisitors = true
+        case "settings": showSettings = true
+        default:
+            guard let url = row.url.flatMap(URL.init(string:)), url.scheme == "https" || url.scheme == "http" else { return }
+            openURL(url)
+        }
     }
 
     // The painting's label, one quiet line: its title in short, where and
@@ -604,7 +770,7 @@ struct HomeView: View {
                 if !tail.isEmpty { labelText(short + "  \u{00B7}  " + tail) }
                 if !year.isEmpty { labelText(short + "  \u{00B7}  " + year) }
                 labelText(short)
-                labelText(Fit.words(short, font: Fit.serif(12, italic: true), width: measure, lines: 1))
+                labelText(Fit.phrase(short, font: Fit.serif(12, italic: true), width: measure))
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -614,8 +780,8 @@ struct HomeView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Hold for the museum's card, keep, and Settings")
-            .accessibilityAction(named: "The museum's card") { withAnimation(.snappy) { labelOpen.toggle() } }
+            .accessibilityHint("Opens the museum's card, with keep and Settings")
+            .accessibilityAction { withAnimation(.snappy) { labelOpen.toggle() } }
             .accessibilityAction(named: "Keep this painting") { keep() }
             .accessibilityAction(named: "Settings") { showSettings = true }
             .accessibilityIdentifier("label")
@@ -625,7 +791,11 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
                 .onLongPressGesture(minimumDuration: 0.35) { showSettings = true }
-                .accessibilityHidden(true)
+                .accessibilityElement()
+                .accessibilityLabel("Settings")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { showSettings = true }
+                .accessibilityIdentifier("label")
         }
     }
 
@@ -716,7 +886,9 @@ private struct LabelPlaque: View {
                 .padding(.top, 4)
             HStack(spacing: 0) {
                 word("Keep", run: keep)
+                    .accessibilityIdentifier("label keep")
                 word(liked ? "Liked" : "More like this", lit: liked, run: like)
+                    .accessibilityIdentifier("label like")
                 Spacer(minLength: 8)
                 word("Settings", run: settings)
                     .accessibilityIdentifier("settings")
@@ -744,6 +916,7 @@ private struct LabelPlaque: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: run)
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, run)
     }
 
     // "Edgar Degas (French, 1834-1917)" is the name on the card and the

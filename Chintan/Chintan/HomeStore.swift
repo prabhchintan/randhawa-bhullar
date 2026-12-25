@@ -17,11 +17,17 @@ struct HomeBody: Codable, Equatable {
             var id: String?
         }
         var kicker: String
+        // The kicker in fewer words, when the house sends one; Home falls
+        // back on it when the whole does not fit its one line.
+        var kickerShort: String?
         var text: String
         var kind: String
         var ref: Ref
 
-        private enum Keys: String, CodingKey { case kicker, text, kind, ref }
+        private enum CodingKeys: String, CodingKey {
+            case kicker, text, kind, ref
+            case kickerShort = "kicker_short"
+        }
 
         init(kicker: String, text: String, kind: String, more: String?, id: String?) {
             (self.kicker, self.text, self.kind) = (kicker, text, kind)
@@ -29,8 +35,9 @@ struct HomeBody: Codable, Equatable {
         }
 
         init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: Keys.self)
+            let c = try decoder.container(keyedBy: CodingKeys.self)
             kicker = (try? c.decode(String.self, forKey: .kicker)) ?? ""
+            kickerShort = try? c.decode(String.self, forKey: .kickerShort)
             text = try c.decode(String.self, forKey: .text)
             kind = (try? c.decode(String.self, forKey: .kind)) ?? "word"
             ref = (try? c.decode(Ref.self, forKey: .ref)) ?? Ref(kind: nil, more: nil, id: try? c.decode(String.self, forKey: .ref))
@@ -189,7 +196,7 @@ struct HomeBody: Codable, Equatable {
         // The same bytes the house sent, unless the phone filled a gap.
         var bytes = whole == fresh ? data : nil
         if bytes == nil { bytes = try? JSONEncoder().encode(whole) }
-        try? bytes?.write(to: Self.file, options: .atomic)
+        if let bytes { Kept.write(bytes, to: Self.file) }
     }
 
     // A house without /v1/home yet: the same Home from the doors it has
