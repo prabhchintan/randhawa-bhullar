@@ -219,12 +219,20 @@ struct LetterView: View {
                             }
                             .id(piece.id)
                             .background {
+                                // Each piece says where its own foot stands. A lazy
+                                // page drops preferences from the pieces it lays late.
                                 GeometryReader { g in
-                                    Color.clear.preference(key: Spans.self, value: [piece.id: g.frame(in: .named("letter")).maxY])
+                                    Color.clear.onChange(of: g.frame(in: .named("letter")).maxY, initial: true) { _, foot in
+                                        stood.feet[piece.id] = foot
+                                        led(issue)
+                                    }
                                 }
                             }
                             .onAppear { onScreen[piece.id] = .now }
-                            .onDisappear { settle(piece.id, in: issue) }
+                            .onDisappear {
+                                stood.feet[piece.id] = nil
+                                settle(piece.id, in: issue)
+                            }
                         }
                         ending(issue, proxy)
                             .id("end")
@@ -250,12 +258,6 @@ struct LetterView: View {
                 guard at - rest > 84, !closing else { return }
                 closing = true
                 dismiss()
-            }
-            .onPreferenceChange(Spans.self) { feet in
-                MainActor.assumeIsolated {
-                    stood.feet = feet
-                    if let issue { led(issue) }
-                }
             }
             .task(id: issue?.issue) { await arrive(proxy) }
         }
@@ -346,14 +348,6 @@ struct LetterView: View {
     private func settleAll() {
         guard let issue else { return }
         for id in Array(onScreen.keys) { settle(id, in: issue) }
-    }
-
-    // Where each laid piece's foot stands on the screen.
-    private struct Spans: PreferenceKey {
-        static let defaultValue: [String: CGFloat] = [:]
-        static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-            value.merge(nextValue()) { _, new in new }
-        }
     }
 
     // How far the page's head has been pulled below its place.
@@ -690,7 +684,8 @@ struct LetterView: View {
                     Text(link.label.plainDashes)
                         .font(Face.italic(14.5, .callout))
                         .foregroundStyle(Theme.ink.opacity(0.82))
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("\u{2197}")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.gilt)

@@ -435,6 +435,9 @@ struct HomeView: View {
         VStack(spacing: 0) {
             bare
             legend
+                // The legend stands at its own height at any text size; the
+                // painting above takes what is left.
+                .fixedSize(horizontal: false, vertical: true)
                 // Under the label's card the legend steps back, so the card
                 // is read alone on the painting.
                 .opacity(labelOpen ? 0 : 1)
@@ -673,7 +676,7 @@ struct HomeView: View {
     }
 
     private func lineText(_ whole: String) -> Text {
-        let (cut, more) = Fit.line(whole, font: Fit.serif(lineSize, italic: true), width: measure, lines: 4,
+        let (cut, more) = Fit.line(whole, font: Fit.serif(lineSize, italic: true), width: measure, lines: textSize >= .xxLarge ? 3 : 4,
                                    tail: "   MORE", tailFont: Fit.serif(11))
         let said = Text(cut).font(.system(size: lineSize, design: .serif).italic()).foregroundStyle(Theme.bone.opacity(0.96))
         guard more else { return said }
@@ -732,7 +735,7 @@ struct HomeView: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, stacked ? 12 : 9)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { open(row) }

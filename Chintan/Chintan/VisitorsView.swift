@@ -56,6 +56,8 @@ struct VisitorsView: View {
     var openBusiest = false
 
     @State private var people: [HouseClient.Visitor] = GuestBook.kept()
+    // Home's own words, for the headline when nobody is new.
+    @ObservedObject private var home = HomeStore.shared
     // That look as it stood when the book opened: reading the book sets a
     // new one, and the points must not be rubbed out under his eyes.
     @State private var before: Int?
@@ -145,7 +147,7 @@ struct VisitorsView: View {
     // ("Nobody new since Monday"), one voice in both places, and the people
     // who came before still stand beneath it; else how many came this month.
     private var summary: String {
-        if let row = HomeStore.shared.body?.rows.first(where: { $0.key == "visitors" }),
+        if let row = home.body?.rows.first(where: { $0.key == "visitors" }),
            row.count == 0, !row.title.isEmpty {
             return row.title.plainDashes + "."
         }
