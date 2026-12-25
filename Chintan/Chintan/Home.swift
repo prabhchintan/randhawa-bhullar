@@ -341,6 +341,9 @@ struct HomeView: View {
         VStack(spacing: 0) {
             bare
             legend
+                // Under the label's card the legend steps back, so the card
+                // is read alone on the painting.
+                .opacity(labelOpen ? 0 : 1)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { legendHeight = $0 }
         }
         .background(alignment: .bottom) { shade }
@@ -482,8 +485,15 @@ struct HomeView: View {
     // and his marks; again, it folds.
     private func theLine(_ line: HomeBody.Line) -> some View {
         VStack(alignment: .leading, spacing: lineOpen ? 6 : 7) {
-            kicker(line)
-                .shadow(color: .black.opacity(lineOpen ? 0 : 0.6), radius: 3)
+            if lineOpen {
+                Text(line.kicker.plainDashes.uppercased())
+                    .font(.system(.caption2, design: .serif).weight(.medium))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.gilt)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                kicker(line)
+            }
             if lineOpen {
                 Text(line.more.plainDashes)
                     .font(.system(.subheadline, design: .serif))

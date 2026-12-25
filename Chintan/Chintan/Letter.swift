@@ -154,6 +154,7 @@ struct LetterView: View {
     @State private var lead: String?
     @State private var keeping = false
     @State private var closing = false
+    @State private var rest: CGFloat?
 
     // The letter is one sheet, the way the mail is: the mail's own face (Iowan
     // Old Style), a masthead, the pieces one under another, nothing boxed (his
@@ -232,8 +233,10 @@ struct LetterView: View {
             .coordinateSpace(name: "letter")
             .scrollIndicators(.hidden)
             // Pulled well down from its head, the letter is put away.
-            .onPreferenceChange(Pull.self) { down in
-                guard down > 84, !closing else { return }
+            // Measured from where the head rests, which the first reading gives.
+            .onPreferenceChange(Pull.self) { at in
+                guard let rest else { rest = at; return }
+                guard at - rest > 84, !closing else { return }
                 closing = true
                 dismiss()
             }
