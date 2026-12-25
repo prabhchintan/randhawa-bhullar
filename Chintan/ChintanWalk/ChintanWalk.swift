@@ -187,9 +187,9 @@ final class ChintanWalk: XCTestCase {
             check("settings: opens from the card", false, "no Settings on the card")
         }
 
-        // The painting alone, by two taps, and back by one.
-        el("painting").doubleTap()
-        check("alone: two taps leave the painting alone", el("alone").waitForExistence(timeout: 4) && !el("letter").isHittable, "")
+        // The painting alone, by one tap, and back by one.
+        el("painting").tap()
+        check("alone: a tap leaves the painting alone", el("alone").waitForExistence(timeout: 4) && !el("letter").isHittable, "")
         pause(1)
         shot("alone")
         el("alone").tap()
@@ -197,7 +197,7 @@ final class ChintanWalk: XCTestCase {
 
         // The widget's link, followed from the painting alone: it lands on
         // Home, with the widget's work on the wall.
-        el("painting").doubleTap()
+        el("painting").tap()
         _ = el("alone").waitForExistence(timeout: 4)
         if let link = URL(string: "chintan://painting/cma-152832") { app.open(link) }
         let landed = waitHittable(el("letter"), 8)

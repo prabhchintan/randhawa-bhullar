@@ -21,8 +21,13 @@ history). One page and two things that open from it.
   (LETTER, VISITORS, TODAY, each absent when it has nothing true to say),
   and the painting's label in one line, the museum's card, keep and
   Settings on a hold of it. No bar, no chips, no rings, no dot, no "next".
-  One stray tap never strips the wall: the painting alone is a pinch or a
-  double tap, and the widget lands on Home.
+  The painting alone is one tap on the bare picture or a pinch (his word
+  Fri 2026-12-25 11:22, after a morning of the double tap: the full screen
+  as it was); there a tap brings Home back, a second tap likes, a hold
+  keeps, a swipe turns either way and round; a hold on the picture at Home
+  raises the card with keep, more and less. Every touch answers with a
+  haptic asked outright (Haptic, Home.swift). Type set small. The widget
+  lands on Home.
 - The letter: the same paper, face and masthead, full screen from its row.
   It returns to where he stopped in each issue; a talk, a thread, a lesson
   and a teacher get room, picks sit tight; a picture keeps its true shape

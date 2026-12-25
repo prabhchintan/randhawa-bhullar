@@ -177,8 +177,8 @@ struct LetterView: View {
     // them; a pick (twenty seconds) is set tight, three to a screen. The
     // leading is a book page's, near one and a half.
     private struct Cut {
-        var title: CGFloat = 19
-        var body: CGFloat = 16.5
+        var title: CGFloat = 18
+        var body: CGFloat = 16
         var leading: CGFloat = 1.75
         var gap: CGFloat = 12
         var picture: CGFloat = 320
@@ -187,9 +187,11 @@ struct LetterView: View {
 
     private static func cut(_ kind: String) -> Cut {
         switch kind {
-        case "opening": Cut(body: 18, leading: 2.5, gap: 0)
-        case "talk", "thread", "lesson", "teacher": Cut(title: 24, body: 17, leading: 2, gap: 14, picture: 460, deep: true)
-        case "pick", "cricket": Cut(title: 17.5, body: 16, leading: 1.5, gap: 8, picture: 190)
+        // Set a touch smaller throughout (Prab, 2026-12-25 11:22: "smaller
+        // much more elegant sizing"); the leading keeps the page open.
+        case "opening": Cut(body: 17, leading: 2.5, gap: 0)
+        case "talk", "thread", "lesson", "teacher": Cut(title: 22, body: 16.5, leading: 2.25, gap: 14, picture: 460, deep: true)
+        case "pick", "cricket": Cut(title: 16.5, body: 15.5, leading: 1.5, gap: 8, picture: 190)
         case "painting": Cut(picture: 520)
         default: Cut()
         }

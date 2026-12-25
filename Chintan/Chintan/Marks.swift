@@ -73,6 +73,7 @@ import SwiftUI
         let k = Self.key(surface, thing, mark)
         if on { held.insert(k) } else { held.remove(k) }
         if on, mark == "more" { held.remove(Self.key(surface, thing, "less")) }
+        if on, mark == "less" { held.remove(Self.key(surface, thing, "more")) }
         UserDefaults.standard.set(Array(held.prefix(2000)), forKey: Self.heldKey)
         return .heard
     }
@@ -191,8 +192,8 @@ struct MarkRow<Trailing: View>: View {
             }
         }
         .onAppear { if startsOpen { open = true } }
-        .sensoryFeedback(.selection, trigger: marks.held.count)
-        .sensoryFeedback(.impact(flexibility: .soft), trigger: open)
+        .onChange(of: marks.held.count) { _, _ in Haptic.tick() }
+        .onChange(of: open) { _, _ in Haptic.soft() }
         .accessibilityAction(named: open ? "Fewer marks" : "More marks: less, and a word") { unfold() }
     }
 

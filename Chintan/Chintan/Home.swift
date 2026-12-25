@@ -32,6 +32,23 @@ private enum OldClock: ClockSetting {
     }
 }
 
+// The phone's touch, asked outright at the act (Prab, 2026-12-25 11:22:
+// "Haptics don't work"): a soft bump for a thing that opens or stands
+// alone, a light one for a turn of the wall, a tick for a choice, and the
+// system's yes or no when the house answers.
+@MainActor enum Haptic {
+    private static let softly = UIImpactFeedbackGenerator(style: .soft)
+    private static let lightly = UIImpactFeedbackGenerator(style: .light)
+    private static let choice = UISelectionFeedbackGenerator()
+    private static let answer = UINotificationFeedbackGenerator()
+
+    static func soft() { softly.impactOccurred(); softly.prepare() }
+    static func light() { lightly.impactOccurred(); lightly.prepare() }
+    static func tick() { choice.selectionChanged(); choice.prepare() }
+    static func said(_ yes: Bool) { answer.notificationOccurred(yes ? .success : .warning) }
+    static func ready() { softly.prepare(); lightly.prepare(); choice.prepare() }
+}
+
 // For the house's eyes: `--open WORD` opens the app on one of its states
 // (line, label, alone, letter and letter-..., book, person), so a plate can
 // be taken of it. A phone never passes it.
@@ -163,11 +180,12 @@ enum Fit {
 
 #if !targetEnvironment(macCatalyst)
 // The phone's whole frame since 2026-12-25: one Home over the one painting,
-// no bar and no pages. The painting alone is asked for on purpose, by a
-// pinch or a double tap on the bare picture (a single stray tap once
-// stripped the wall, and two in three of those were undone within two
-// seconds); there a tap brings Home back, a hold keeps the work, a swipe
-// walks the works the phone holds.
+// no bar and no pages. One tap on the bare picture, or a pinch, leaves the
+// painting alone, as it always did (Prab, 2026-12-25 11:22; a morning of
+// two taps read to him as the full screen gone). There a tap brings Home
+// back and a second tap in the same moment likes the work, a hold keeps
+// it, a pinch looks closer, and a swipe walks the works the phone holds,
+// either way and round.
 struct Shell: View {
     @StateObject private var gallery = Gallery()
     @ObservedObject private var home = HomeStore.shared
@@ -182,6 +200,8 @@ struct Shell: View {
     // What the last keep or like came to, said for a moment in the foot.
     @State private var foot: Foot?
     @State private var footSaid = 0
+    // For a moment after a tap brought Home back: the second tap is the like.
+    @State private var lingering = false
 
     private struct Foot: Equatable {
         let words: String
@@ -227,21 +247,21 @@ struct Shell: View {
     }
 
     private var hung: some View {
-        HomeView(alone: $alone, liked: likedNow, keep: { keep() }, like: { like() })
+        HomeView(alone: $alone, liked: likedNow, lessed: lessedNow, keep: { keep() }, like: { like() }, less: { like("less") })
             // Alone, Home and its shade step away; the picture stays.
             .opacity(alone ? 0 : 1)
             .allowsHitTesting(!alone)
-            .overlay { if alone { looking } }
+            .overlay { aloneLayer }
             .overlay { keptLine }
             // Alone, the home indicator steps back with the clock.
             .persistentSystemOverlays(alone ? .hidden : .automatic)
             .background { Painting(zoom: pinch.zoom, anchor: pinch.anchor) }
-            .onChange(of: alone) { _, now in if now { clockAway = true } }
+            .onChange(of: alone) { _, now in
+                Haptic.soft()
+                if now { clockAway = true }
+            }
+            .onAppear { Haptic.ready() }
             .onChange(of: clockAway, initial: true) { _, away in Clock.hide(away) }
-            .sensoryFeedback(.impact(flexibility: .soft), trigger: alone)
-            .sensoryFeedback(.impact(weight: .light), trigger: turned)
-            // Success when the house takes the painting or the like, a warning when it cannot.
-            .sensoryFeedback(trigger: footSaid) { _, _ in foot.map { $0.gilt ? .success : .warning } }
             .environmentObject(gallery)
             .tint(Theme.giltOnArt)
     }
@@ -253,6 +273,20 @@ struct Shell: View {
         await gallery.load(lead: home.body?.painting)
     }
 
+    // Over Home: the painting alone, or for a moment after a tap brought
+    // Home back, the catch for the second tap that likes the work.
+    @ViewBuilder private var aloneLayer: some View {
+        if alone {
+            looking
+        } else if lingering {
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture { lingering = false; like() }
+                .accessibilityHidden(true)
+        }
+    }
+
     // The painting alone, nothing lettered on it at all.
     private var looking: some View {
         Color.clear
@@ -262,7 +296,16 @@ struct Shell: View {
             .onLongPressGesture(minimumDuration: 0.6, maximumDistance: 12) {
                 keep(staged: ProcessInfo.processInfo.arguments.contains("--keep-staged"))
             }
-            .onTapGesture { back() }
+            .onTapGesture {
+                back()
+                // Home starts back at once; a second tap in the next moment,
+                // the span of the system's double tap, is the like.
+                lingering = true
+                Task {
+                    try? await Task.sleep(for: .seconds(0.35))
+                    lingering = false
+                }
+            }
             .gesture(
                 MagnifyGesture()
                     .updating($pinch) { value, state, _ in
@@ -280,12 +323,13 @@ struct Shell: View {
             )
             .accessibilityElement()
             .accessibilityLabel(gallery.painting?.title ?? "The painting")
-            .accessibilityValue(likedNow ? "Liked" : "")
+            .accessibilityValue(likedNow ? "Liked" : lessedNow ? "Less like this" : "")
             .accessibilityHint("Double tap to bring Home back. Swipe up or down to turn.")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { back() }
             .accessibilityAction(named: "Keep this painting") { keep() }
             .accessibilityAction(named: likedNow ? "Take back the like" : "More like this") { like() }
+            .accessibilityAction(named: lessedNow ? "Take back the less" : "Less like this") { like("less") }
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: walk(1)
@@ -349,17 +393,26 @@ struct Shell: View {
         return marks.has("painting", id, "more")
     }
 
-    // His like on the work: "more" told to the house under the work's own
-    // id, so the house leans the days toward its hand and school; liked
-    // already, the same act takes it back. Held on the phone only once heard.
-    private func like() {
+    private var lessedNow: Bool {
+        guard let id = gallery.painting?.id else { return false }
+        return marks.has("painting", id, "less")
+    }
+
+    // His like on the work, or his less: "more" or "less" told to the house
+    // under the work's own id, so the house leans the days toward its hand
+    // and school or away; given already, the same act takes it back. One
+    // dial, so the one given takes the other off. Held on the phone only
+    // once heard.
+    private func like(_ mark: String = "more") {
         guard let p = gallery.painting, let id = p.id else { return }
-        let on = !marks.has("painting", id, "more")
+        let on = !marks.has("painting", id, mark)
         Task {
-            let told = await marks.tell("painting", id, "more", on: on, title: p.title ?? "")
-            if told == .heard { Taps.shared.note(on ? "painting.like" : "painting.unlike", id: id) }
+            let told = await marks.tell("painting", id, mark, on: on, title: p.title ?? "")
+            if told == .heard {
+                Taps.shared.note(mark == "more" ? (on ? "painting.like" : "painting.unlike") : (on ? "painting.less" : "painting.unless"), id: id)
+            }
             let (words, gilt): (String, Bool) = switch told {
-            case .heard: on ? ("More like this", true) : ("Taken back", true)
+            case .heard: on ? (mark == "more" ? "More like this" : "Less like this", true) : ("Taken back", true)
             case .refused: ("Not taken; it will not hold", false)
             case .unheard: ("Not taken; out of reach just now", false)
             }
@@ -370,6 +423,7 @@ struct Shell: View {
     // A line risen in the foot, said aloud, and let go after a few seconds.
     private func say(_ line: Foot, aloud: String) async {
         withAnimation(.smooth) { foot = line }
+        Haptic.said(line.gilt)
         footSaid += 1
         UIAccessibility.post(notification: .announcement, argument: aloud)
         let shown = footSaid
@@ -378,7 +432,13 @@ struct Shell: View {
     }
 
     private func walk(_ by: Int) {
-        Task { if await gallery.turn(by) { turned += 1 } }
+        // Round at either end, so a swipe always turns, left or right.
+        Task {
+            if await gallery.turn(by, wrap: true) {
+                turned += 1
+                Haptic.light()
+            }
+        }
     }
 
     private func back() {
@@ -401,8 +461,10 @@ struct Shell: View {
 struct HomeView: View {
     @Binding var alone: Bool
     let liked: Bool
+    let lessed: Bool
     let keep: () -> Void
     let like: () -> Void
+    let less: () -> Void
 
     @EnvironmentObject private var gallery: Gallery
     @ObservedObject private var home = HomeStore.shared
@@ -418,10 +480,14 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     // Sizes that grow with his text size as far as Home does (the largest
     // standard size) and no further, like the lettering they sit beside.
-    private var lineSize: CGFloat { scaled(20, .title3) }
-    private var subSize: CGFloat { scaled(13, .footnote) }
-    private var titleSize: CGFloat { scaled(17, .body) }
-    private var labelColumn: CGFloat { scaled(80, .caption2) }
+    // Set small and fine (Prab, 2026-12-25 11:22: the line smaller, the
+    // whole "smaller much more elegant sizing").
+    private var lineSize: CGFloat { scaled(16.5, .callout) }
+    private var subSize: CGFloat { scaled(12, .caption) }
+    private var titleSize: CGFloat { scaled(15, .subheadline) }
+    private var capSize: CGFloat { scaled(9.5, .caption2) }
+    private var labelColumn: CGFloat { scaled(72, .caption2) }
+    private var caps: Font { .system(size: capSize, design: .serif).weight(.semibold) }
 
     private func scaled(_ base: CGFloat, _ style: UIFont.TextStyle) -> CGFloat {
         let held = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(textSize, .xxxLarge)))
@@ -446,8 +512,8 @@ struct HomeView: View {
         .background(alignment: .bottom) { shade }
         .overlay(alignment: .bottom) {
             if labelOpen, let painting = gallery.painting, painting.title != nil {
-                LabelPlaque(painting: painting, liked: liked,
-                            keep: { fold(); keep() }, like: { fold(); like() },
+                LabelPlaque(painting: painting, liked: liked, lessed: lessed,
+                            keep: { fold(); keep() }, like: { fold(); like() }, less: { fold(); less() },
                             settings: { fold(); showSettings = true })
                     .padding(.horizontal, Self.margin - 6)
                     .padding(.bottom, 10)
@@ -459,7 +525,8 @@ struct HomeView: View {
         // Home grows to the largest standard text and holds there, so the
         // legend never takes the painting.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .sensoryFeedback(.impact(flexibility: .soft), trigger: labelOpen) { _, now in now }
+        .onChange(of: labelOpen) { _, now in if now { Haptic.soft() } }
+        .onChange(of: lineOpen) { _, _ in Haptic.tick() }
         .onChange(of: showVisitors) { _, now in if now { Taps.shared.begin("book") } else { Taps.shared.end("book") } }
         .fullScreenCover(isPresented: $showLetter) {
             LetterView(eyes: Eyes.word)
@@ -478,16 +545,25 @@ struct HomeView: View {
 
     private func fold() { withAnimation(.snappy) { labelOpen = false } }
 
-    // The bare picture above the legend. Two taps, or a pinch, leave the
-    // painting alone; one tap only folds whatever stands open.
+    // The bare picture above the legend. A tap, or a pinch, leaves the
+    // painting alone (with something standing open, the tap folds it
+    // first); a hold raises the museum's card, with keep, more and less.
     private var bare: some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { withAnimation(.smooth) { alone = true } }
-            .onTapGesture {
-                if labelOpen { fold() }
+            .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 16) {
+                guard gallery.painting?.title != nil else { return }
                 if lineOpen { foldLine() }
+                withAnimation(.snappy) { labelOpen = true }
+            }
+            .onTapGesture {
+                if labelOpen || lineOpen {
+                    if labelOpen { fold() }
+                    if lineOpen { foldLine() }
+                } else {
+                    withAnimation(.smooth) { alone = true }
+                }
             }
             .simultaneousGesture(
                 MagnifyGesture()
@@ -498,7 +574,7 @@ struct HomeView: View {
             .accessibilityElement()
             .accessibilityLabel(gallery.painting?.title ?? "The painting")
             .accessibilityAddTraits(.isImage)
-            .accessibilityHint("Double tap twice to see the painting alone")
+            .accessibilityHint("Double tap to see the painting alone")
             .accessibilityAction(named: "The painting alone") { alone = true }
             .accessibilityIdentifier("painting")
     }
@@ -535,7 +611,7 @@ struct HomeView: View {
                 Rectangle()
                     .fill(Theme.giltOnArt.opacity(0.5))
                     .frame(height: 0.5)
-                    .padding(.top, 14)
+                    .padding(.top, 12)
                     .accessibilityHidden(true)
                 ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
                     if n > 0 {
@@ -581,7 +657,7 @@ struct HomeView: View {
         let brief = Self.brief(day)
         // Each way of saying it, longest first; the first that fits one line stands.
         var tries = names.map { (day, $0) } + names.dropFirst().map { (brief, $0) }
-        tries.append((brief, Fit.phrase(clause, font: Fit.serif(11), width: measure * 0.5)))
+        tries.append((brief, Fit.phrase(clause, font: Fit.serif(capSize), width: measure * 0.5)))
         let last = tries.count - 1
         func one(_ n: Int) -> some View { kickerText(from + tries[min(n, last)].0, tries[min(n, last)].1) }
         return ViewThatFits(in: .horizontal) {
@@ -602,8 +678,8 @@ struct HomeView: View {
     private func kickerText(_ date: String, _ whose: String) -> some View {
         (Text(date.uppercased()).foregroundStyle(home.stale ? Theme.bone.opacity(0.78) : Theme.giltOnArt)
          + Text(whose.isEmpty ? "" : "  \u{00B7}  " + whose).foregroundStyle(Theme.giltOnArt))
-            .font(.system(.caption2, design: .serif).weight(.semibold))
-            .tracking(1.2)
+            .font(caps)
+            .tracking(1.4)
             .lineLimit(1)
             .fixedSize()
             .shadow(color: .black.opacity(0.75), radius: 2.5)
@@ -622,7 +698,7 @@ struct HomeView: View {
     // ends on a clause and the small gilt word MORE. Tapped, it stands on its plaque with the longer telling
     // and his marks; again, it folds.
     private func theLine(_ line: HomeBody.Line) -> some View {
-        VStack(alignment: .leading, spacing: lineOpen ? 6 : 7) {
+        VStack(alignment: .leading, spacing: 6) {
             if lineOpen {
                 Text(line.kicker.plainDashes.uppercased())
                     .font(.system(.caption2, design: .serif).weight(.medium))
@@ -643,7 +719,7 @@ struct HomeView: View {
                 // Cut, it closes on a small gilt word, set like the other
                 // small capitals: the rest is one tap away. Never dots.
                 lineText(line.text.plainDashes)
-                    .lineSpacing(1)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.55), radius: 4)
                     .accessibilityLabel(line.text.plainDashes)
@@ -677,11 +753,11 @@ struct HomeView: View {
 
     private func lineText(_ whole: String) -> Text {
         let (cut, more) = Fit.line(whole, font: Fit.serif(lineSize, italic: true), width: measure, lines: textSize >= .xxLarge ? 3 : 4,
-                                   tail: "   MORE", tailFont: Fit.serif(11))
+                                   tail: "   MORE", tailFont: Fit.serif(capSize))
         let said = Text(cut).font(.system(size: lineSize, design: .serif).italic()).foregroundStyle(Theme.bone.opacity(0.96))
         guard more else { return said }
         return said + Text("\u{2002}\u{2009}MORE")
-            .font(.system(.caption2, design: .serif).weight(.semibold))
+            .font(caps)
             .tracking(1.6)
             .foregroundStyle(Theme.giltOnArt)
     }
@@ -702,7 +778,7 @@ struct HomeView: View {
         let width = measure - (stacked ? 0 : labelColumn) - (opens ? 20 : 0)
         let title = Fit.phrase((row.title + (unread ? ", unread" : "")).plainDashes, font: Fit.serif(titleSize), width: width)
         let name = Text(row.label.uppercased())
-            .font(.system(.caption2, design: .serif).weight(.semibold))
+            .font(caps)
             .tracking(1.6)
             .foregroundStyle(Theme.giltOnArt)
             .lineLimit(1)
@@ -729,14 +805,14 @@ struct HomeView: View {
             Spacer(minLength: 4)
             if opens {
                 Text("\u{203A}")
-                    .font(.system(size: 20, design: .serif))
-                    .foregroundStyle(Theme.giltOnArt)
+                    .font(.system(size: 16, design: .serif))
+                    .foregroundStyle(Theme.giltOnArt.opacity(0.9))
                     .frame(width: 16, alignment: .trailing)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, stacked ? 12 : 9)
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .padding(.vertical, stacked ? 11 : 7)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { open(row) }
         .accessibilityElement(children: .ignore)
@@ -750,6 +826,7 @@ struct HomeView: View {
     // What a row opens: the letter, the book, Settings, or the page the
     // house named. A row with nothing behind it (a thing due) opens nothing.
     private func open(_ row: HomeBody.Row) {
+        Haptic.tick()
         switch row.key {
         case "letter": showLetter = true
         case "visitors": showVisitors = true
@@ -773,9 +850,9 @@ struct HomeView: View {
                 if !tail.isEmpty { labelText(short + "  \u{00B7}  " + tail) }
                 if !year.isEmpty { labelText(short + "  \u{00B7}  " + year) }
                 labelText(short)
-                labelText(Fit.phrase(short, font: Fit.serif(12, italic: true), width: measure))
+                labelText(Fit.phrase(short, font: Fit.serif(11, italic: true), width: measure))
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             .contentShape(Rectangle())
             .opacity(labelOpen ? 0.3 : 1)
             .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 24) {
@@ -804,8 +881,8 @@ struct HomeView: View {
 
     private func labelText(_ words: String) -> some View {
         Text(words)
-            .font(.system(size: 12, design: .serif).italic())
-            .foregroundStyle(Theme.bone.opacity(0.74))
+            .font(.system(size: 11, design: .serif).italic())
+            .foregroundStyle(Theme.bone.opacity(0.72))
             .lineLimit(1)
             .fixedSize()
     }
@@ -839,8 +916,10 @@ struct HomeView: View {
 private struct LabelPlaque: View {
     let painting: HouseClient.Painting
     let liked: Bool
+    let lessed: Bool
     let keep: () -> Void
     let like: () -> Void
+    let less: () -> Void
     let settings: () -> Void
 
     var body: some View {
@@ -853,13 +932,13 @@ private struct LabelPlaque: View {
                     .foregroundStyle(Theme.gilt)
             }
             Text((painting.title ?? "").plainDashes)
-                .font(.system(.title3, design: .serif).italic())
+                .font(.system(.headline, design: .serif).weight(.regular).italic())
                 .foregroundStyle(Theme.ink)
             if !name.isEmpty || about != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if !name.isEmpty {
                         Text(name)
-                            .font(.system(.callout, design: .serif))
+                            .font(.system(.subheadline, design: .serif))
                             .foregroundStyle(Theme.ink)
                     }
                     if let about {
@@ -890,8 +969,12 @@ private struct LabelPlaque: View {
             HStack(spacing: 0) {
                 word("Keep", run: keep)
                     .accessibilityIdentifier("label keep")
-                word(liked ? "Liked" : "More like this", lit: liked, run: like)
+                word("More", lit: liked, run: like)
+                    .accessibilityLabel(liked ? "Liked. Take it back" : "More like this")
                     .accessibilityIdentifier("label like")
+                word("Less", lit: lessed, run: less)
+                    .accessibilityLabel(lessed ? "Less like this, given. Take it back" : "Less like this")
+                    .accessibilityIdentifier("label less")
                 Spacer(minLength: 8)
                 word("Settings", run: settings)
                     .accessibilityIdentifier("settings")

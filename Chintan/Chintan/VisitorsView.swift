@@ -135,7 +135,7 @@ struct VisitorsView: View {
                 .tracking(0.8)
                 .foregroundStyle(Theme.ink.opacity(0.7))
             Text(summary)
-                .font(.system(.title, design: .serif).weight(.semibold))
+                .font(.system(.title2, design: .serif).weight(.medium))
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -207,7 +207,7 @@ private struct VisitorLeaf: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(person.placeSaid)
-                        .font(.system(.body, design: .serif))
+                        .font(.system(.callout, design: .serif))
                         .foregroundStyle(Theme.ink.opacity(glance ? 0.7 : 1))
                         // The point hangs in the margin, so the lines stay flush.
                         .overlay(alignment: .leading) {
@@ -304,7 +304,7 @@ private struct PersonPage: View {
     private func header(_ p: HouseClient.Visitor) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(p.placeSaid)
-                .font(.system(.title2, design: .serif).weight(.semibold))
+                .font(.system(.title3, design: .serif).weight(.medium))
                 .foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 3) {
                 if let how = p.howSaid { Text(how) }
