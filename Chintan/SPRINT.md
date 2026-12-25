@@ -10,6 +10,41 @@ the backlog, the ledger. One read before every sprint, one ledger line after.
 
 ## The vision
 
+THE SHELL, 2026-12-25 (his word on a sketch, after a review of eight weeks
+of his own use; this governs, and everything below it in this section is
+history). One page and two things that open from it.
+
+- Home: the day's painting, full bleed and untouched, and one legend at its
+  foot: the date and whose line it is, the line whole (up to four lines,
+  ending on a whole word, never three dots; tapped, it opens on its plaque
+  with his marks), a hairline, then up to three rows of words a thumb tall
+  (LETTER, VISITORS, TODAY, each absent when it has nothing true to say),
+  and the painting's label in one line, the museum's card, keep and
+  Settings on a hold of it. No bar, no chips, no rings, no dot, no "next".
+  One stray tap never strips the wall: the painting alone is a pinch or a
+  double tap, and the widget lands on Home.
+- The letter: the same paper, face and masthead, full screen from its row.
+  It returns to where he stopped in each issue; a talk, a thread, a lesson
+  and a teacher get room, picks sit tight; a picture keeps its true shape
+  and a white ground gets a mat at night; More and Keep are plain words a
+  thumb tall, Less and a word of his own wait behind a hold; it ends on a
+  colophon with the way to the issue before. Seven issues stay on the phone.
+- Visitors: a sheet from its row, the headline sentence, the people who
+  read most first, one face per row, and a person's visits on the same glass.
+
+The rules that came with it. Home is one call (GET /v1/home, kept on the
+phone, drawn from the kept copy on frame one; a house without it is read by
+its older doors). Out of reach there is no spinner and no word about the
+wire: the kept copy stays and says its day once that day has passed.
+Nothing he would miss lives in Caches. A tap leaves the phone only when the
+house says 200, and says which device and build sent it. The plates are
+taken against a stand-in house of frozen, invented bodies (scripts/see.sh,
+scripts/standin.py, scripts/fixtures), never the real one. Gone: the study,
+the Mirror and Board pages, Your word, the feed, the house's word, the
+rings. The Mac wall keeps its own root (MacWall.swift) and its board
+column. Still owed: the walk (walk.sh and ChintanWalk) walks the old three
+pages and wants a new script; `see.sh --evidence` and `--resume` are gone.
+
 RE-CUT 2026-11-20 (his word, the study line; the ledger's entry of that day):
 three pages, Home, Board, Mirror. The study (the chat) is unhung: he did not
 use it. Where this section still says study, read it as history.

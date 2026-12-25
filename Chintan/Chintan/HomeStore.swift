@@ -39,7 +39,7 @@ struct HomeBody: Codable, Equatable {
         // The line opened whole, and its name on the marks ledger, as Home
         // has always sent it: the kind, a colon, the line's own id.
         var more: String { ref.more ?? text }
-        var thing: String { (ref.kind ?? kind) + ":" + (ref.id ?? "") }
+        var thing: String { "\(ref.kind ?? kind):\(ref.id ?? "")" }
     }
 
     struct Row: Codable, Equatable, Identifiable {

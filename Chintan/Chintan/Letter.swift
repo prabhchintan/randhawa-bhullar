@@ -500,7 +500,10 @@ struct LetterView: View {
 
     // A long piece says how long, once it is two minutes or more.
     private static func minutes(_ piece: LetterIssue.Piece) -> String? {
-        let text = (piece.body ?? []) + (piece.points ?? []) + (piece.quotes ?? []) + [piece.why ?? ""]
+        var text: [String] = piece.body ?? []
+        text.append(contentsOf: piece.points ?? [])
+        text.append(contentsOf: piece.quotes ?? [])
+        text.append(piece.why ?? "")
         let words = text.reduce(0) { $0 + $1.split(separator: " ").count }
         let minutes = Int((Double(words) / 220).rounded())
         return minutes >= 2 ? "\(minutes) minutes" : nil
