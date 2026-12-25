@@ -283,7 +283,11 @@ struct LetterView: View {
             try? await Task.sleep(for: .seconds(1.2))
             let to = String(word.dropFirst(7))
             if to == "end" {
-                proxy.scrollTo("end", anchor: .bottom)
+                // A lazy page only guesses its own length: asked again as it is laid.
+                for _ in 0..<4 {
+                    proxy.scrollTo("end", anchor: .bottom)
+                    try? await Task.sleep(for: .seconds(0.4))
+                }
             } else if let piece = Self.staged(to, in: issue) {
                 if to == "marks" {
                     let thing = "\(issue.issue)|\(piece.id)"
@@ -509,7 +513,7 @@ struct LetterView: View {
         text.append(piece.why ?? "")
         let words = text.reduce(0) { $0 + $1.split(separator: " ").count }
         let minutes = Int((Double(words) / 220).rounded())
-        return minutes >= 2 ? "\(minutes) minutes" : nil
+        return minutes >= 2 ? "\(minutes) minute read" : nil
     }
 
     @ViewBuilder
