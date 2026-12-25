@@ -2,45 +2,67 @@ import SwiftUI
 
 // The guest book: the site's visitors as people, the way a museum keeps a
 // book by the door. The house folds Pulse's sessions into people (bots and
-// datacenters left out); a person is one leaf, newest first, and opens to
-// their visits, each page and the time spent on it. Over the painting on
-// glass, plaques for the text, the same wall as the board.
+// datacenters left out); a person is one leaf and opens to their visits,
+// each page and the time spent on it. A sheet over the painting, on glass,
+// plaques for the text; the person's page turns inside the same sheet, on
+// the same glass.
 // (Prab, 2026-09-23 07:15: "a running list of actual humans who visited,
 // where from, and if I want I can click on it and it shows me details".)
-// When he last opened the book, so Home can mark someone come since. Never
-// opened, nothing is new: the first look only sets the time.
+// When he last opened the book is kept, so who came since wears a gilt
+// point; and the book itself as last read, so it opens full at once.
 enum GuestBook {
     private static let key = "visitors.looked"
+    private static let file = Kept.file("visitors.json")
+    private static let pages = Kept.folder("visitors")
 
     static var looked: Int {
         get { UserDefaults.standard.integer(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 
-    // Everyone here since the last look, or none before the first.
-    static func newcomers(_ people: [HouseClient.Visitor], since: Int = looked) -> Int {
-        since == 0 ? 0 : people.filter { $0.last > since }.count
+    // For the house's eyes: `--open book` reads the book as if last opened
+    // a month ago, and keeps nothing.
+    static var monthAgo: Int { Int(Date.now.timeIntervalSince1970) - 31 * 86400 }
+
+    static func kept() -> [HouseClient.Visitor] {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([HouseClient.Visitor].self, from: $0) } ?? []
     }
 
-    // For the house's eyes: `--open newcomers` on Home reads the book as if
-    // last opened a month ago, and keeps nothing.
-    static var monthAgo: Int { Int(Date.now.timeIntervalSince1970) - 31 * 86400 }
+    static func keep(_ people: [HouseClient.Visitor]) {
+        if let data = try? JSONEncoder().encode(people) { try? data.write(to: file, options: .atomic) }
+    }
+
+    // One person's visits as last read, so their page opens out of reach too.
+    static func kept(person id: String) -> HouseClient.Visitor? {
+        (try? Data(contentsOf: pages.appendingPathComponent(name(id))))
+            .flatMap { try? JSONDecoder().decode(HouseClient.Visitor.self, from: $0) }
+    }
+
+    static func keep(person: HouseClient.Visitor) {
+        if let data = try? JSONEncoder().encode(person) {
+            try? data.write(to: pages.appendingPathComponent(name(person.id)), options: .atomic)
+        }
+    }
+
+    private static func name(_ id: String) -> String {
+        id.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "-" }.joined() + ".json"
+    }
 }
 
 struct VisitorsView: View {
-    @State private var people: [HouseClient.Visitor] = []
     // The last look before this one: who came since wears a gilt point.
     var since = GuestBook.looked
-    // That look as it stood when the book opened: reading the book sets a new
-    // one, and Home drawn again under the sheet must not rub the points out.
-    @State private var before: Int?
     // For the house's eyes: opened on the person who read the most pages.
     var openBusiest = false
-    // The book as Home last read it, so it opens full and reads again quietly.
-    var seed: [HouseClient.Visitor] = []
-    @State private var path: [String] = []
-    @State private var errorText: String?
+
+    @State private var people: [HouseClient.Visitor] = GuestBook.kept()
+    // That look as it stood when the book opened: reading the book sets a
+    // new one, and the points must not be rubbed out under his eyes.
+    @State private var before: Int?
+    // The person whose page is turned to.
+    @State private var person: HouseClient.Visitor?
     @State private var loaded = false
+    @State private var away = false
 
     private struct Shelf: Identifiable {
         let title: String
@@ -48,57 +70,60 @@ struct VisitorsView: View {
         var id: String { title }
     }
 
+    // By when they last came, and on each shelf whoever read most first.
     private var shelves: [Shelf] {
         let now = Date.now.timeIntervalSince1970
+        func most(_ rows: [HouseClient.Visitor]) -> [HouseClient.Visitor] {
+            rows.sorted { ($0.pages, $0.seconds, $0.last) > ($1.pages, $1.seconds, $1.last) }
+        }
         let week = people.filter { now - Double($0.last) < 7 * 86400 }
         let month = people.filter { now - Double($0.last) >= 7 * 86400 && now - Double($0.last) < 31 * 86400 }
         let earlier = people.filter { now - Double($0.last) >= 31 * 86400 }
-        return [Shelf(title: "This week", rows: week), Shelf(title: "This month", rows: month), Shelf(title: "Earlier", rows: earlier)]
+        return [Shelf(title: "This week", rows: most(week)), Shelf(title: "This month", rows: most(month)),
+                Shelf(title: "Earlier", rows: most(earlier))]
             .filter { !$0.rows.isEmpty }
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    heading
-                        .padding(.horizontal, 6)
-                        .padding(.top, 18)
-                    if let errorText {
-                        Text(errorText)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.ink.opacity(0.7))
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 18)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .plaque()
-                    }
-                    ForEach(shelves) { shelf in
-                        Text(shelf.title)
-                            .font(Theme.label())
-                            .tracking(1)
-                            .foregroundStyle(Theme.gilt)
-                            .padding(.horizontal, 6)
-                            .padding(.top, 12)
-                        ForEach(shelf.rows) { person in
-                            NavigationLink(value: person.id) {
-                                VisitorLeaf(person: person, new: (before ?? since) > 0 && person.last > (before ?? since))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 40)
+        ZStack {
+            if let person {
+                PersonPage(person: person) { withAnimation(.snappy) { self.person = nil } }
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                book
+                    .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            .scrollIndicators(.hidden)
-            .navigationDestination(for: String.self) { id in
-                VisitorDetailView(person: people.first { $0.id == id })
-                    .onAppear { Taps.shared.note("book.person") }
-            }
-            .toolbar(.hidden, for: .navigationBar)
         }
         .task { await refresh() }
+    }
+
+    private var book: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                heading
+                    .padding(.horizontal, 6)
+                    .padding(.top, 30)
+                ForEach(shelves) { shelf in
+                    Text(shelf.title)
+                        .font(Theme.label())
+                        .tracking(1)
+                        .foregroundStyle(Theme.gilt)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 12)
+                    ForEach(shelf.rows) { one in
+                        VisitorLeaf(person: one, new: (before ?? since) > 0 && one.last > (before ?? since))
+                            .onTapGesture {
+                                Taps.shared.note("book.person")
+                                withAnimation(.snappy) { person = one }
+                            }
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 40)
+        }
+        .scrollIndicators(.hidden)
     }
 
     private var heading: some View {
@@ -110,11 +135,11 @@ struct VisitorsView: View {
             Text(summary)
                 .font(.system(.title, design: .serif).weight(.semibold))
                 .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var summary: String {
-        guard loaded else { return "Reading the book." }
         if !people.isEmpty {
             let now = Date.now.timeIntervalSince1970
             let month = people.filter { now - Double($0.last) < 31 * 86400 }.count
@@ -124,7 +149,8 @@ struct VisitorsView: View {
             default: return "\(Self.spelled(month)) people this month."
             }
         }
-        return errorText == nil ? "No one has come by." : "The book is out of reach."
+        if !loaded { return "The guest book." }
+        return away ? "The book is out of reach." : "No one has come by."
     }
 
     private static func spelled(_ n: Int) -> String {
@@ -136,43 +162,42 @@ struct VisitorsView: View {
 
     private func refresh() async {
         if before == nil { before = since }
-        if people.isEmpty, !seed.isEmpty {
-            people = seed
-            loaded = true
-        }
+        defer { loaded = true }
         guard let address = Keychain.loadHouseAddress(), !address.isEmpty else {
-            errorText = "No house address yet. Add it in Settings."
-            loaded = true
+            away = true
             return
         }
         do {
-            people = try await HouseClient(baseAddress: address).visitors()
-            errorText = nil
-            if openBusiest, path.isEmpty, let busiest = people.max(by: { $0.pages < $1.pages }) { path = [busiest.id] }
+            let fresh = try await HouseClient(baseAddress: address).visitors()
+            people = fresh
+            away = false
+            GuestBook.keep(fresh)
             GuestBook.looked = Int(Date.now.timeIntervalSince1970)
-        } catch HouseError.noDoor {
-            errorText = "The house does not keep the book yet."
         } catch {
-            errorText = "The house is not answering. Are you on the tailnet?"
+            // The book as kept stays open; only an empty one says it is out of reach.
+            away = true
         }
-        loaded = true
+        if openBusiest, person == nil, let busiest = people.max(by: { $0.pages < $1.pages }) { person = busiest }
     }
 }
 
-// One person on the wall: where from, on what kind of line, how much they
-// read, and when they were last here.
+// One person on the wall: where from, how much they read, and when they
+// were last here, all in the one serif. Someone who only glanced in is
+// lettered a shade quieter than someone who read.
 private struct VisitorLeaf: View {
     let person: HouseClient.Visitor
     // Come since the last look.
     var new = false
 
+    private var glance: Bool { person.pages <= 1 && person.seconds < 15 }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(person.place)
-                        .font(.body)
-                        .foregroundStyle(Theme.ink)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(person.placeSaid)
+                        .font(.system(.body, design: .serif))
+                        .foregroundStyle(Theme.ink.opacity(glance ? 0.7 : 1))
                         // The point hangs in the margin, so the lines stay flush.
                         .overlay(alignment: .leading) {
                             if new {
@@ -185,123 +210,100 @@ private struct VisitorLeaf: View {
                             .font(Theme.label(.caption2))
                             .tracking(0.6)
                             .foregroundStyle(Theme.gilt)
+                            .fixedSize()
                     }
                 }
                 Text(line)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.ink.opacity(0.72))
-                    .lineLimit(2)
+                    .font(.system(.footnote, design: .serif))
+                    .foregroundStyle(Theme.ink.opacity(glance ? 0.55 : 0.72))
             }
             Spacer(minLength: 0)
             WhenMark(at: person.last)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .plaque()
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("visitor")
     }
 
+    // What they read, each part held whole so a line never breaks inside one.
     private var line: String {
-        var bits: [String] = []
-        if let line = person.lineSaid { bits.append(line) }
-        bits.append(person.visits == 1 ? "one visit" : "\(person.visits) visits")
-        bits.append(person.pages == 1 ? "one page" : "\(person.pages) pages")
-        bits.append(Told.words(person.seconds))
-        if person.masked { bits.append("behind a proxy") }
-        return bits.joined(separator: " · ")
+        [person.visits == 1 ? "one visit" : "\(person.visits) visits",
+         person.pages == 1 ? "one page" : "\(person.pages) pages",
+         Told.words(person.seconds)]
+            .map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }
+            .joined(separator: "\u{00A0}\u{00B7} ")
     }
 }
 
-// A person's visits: each one a leaf with its pages in order and the time
-// spent on each, the way a docent would tell it.
-private struct VisitorDetailView: View {
-    let person: HouseClient.Visitor?
+// A person's visits: who they are in plain words, then each visit a leaf
+// with its pages in order and the time spent on each, the way a docent
+// would tell it. On the book's own glass; the word at its head, or a swipe
+// from the left edge, turns back.
+private struct PersonPage: View {
+    let person: HouseClient.Visitor
+    let back: () -> Void
     @State private var detail: HouseClient.Visitor?
-    @State private var errorText: String?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                if let p = detail ?? person {
-                    header(p)
-                    if let visits = detail?.visitList, !visits.isEmpty {
-                        Text(visits.count == 1 ? "The visit" : "The visits")
-                            .font(Theme.label())
-                            .tracking(1)
-                            .foregroundStyle(Theme.gilt)
-                            .padding(.horizontal, 6)
-                            .padding(.top, 12)
-                        ForEach(visits) { visit in
-                            VisitLeaf(visit: visit)
-                        }
-                    } else if detail == nil && errorText == nil {
-                        ProgressView()
-                            .tint(Theme.gilt)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 24)
+                Text("\u{2039}  book")
+                    .font(Theme.label())
+                    .tracking(1)
+                    .foregroundStyle(Theme.gilt)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 88, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { back() }
+                    .accessibilityLabel("Back to the guest book")
+                    .accessibilityAddTraits(.isButton)
+                    .padding(.top, 22)
+                header(detail ?? person)
+                if let visits = detail?.visitList, !visits.isEmpty {
+                    Text(visits.count == 1 ? "The visit" : "The visits")
+                        .font(Theme.label())
+                        .tracking(1)
+                        .foregroundStyle(Theme.gilt)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 12)
+                    ForEach(visits) { visit in
+                        VisitLeaf(visit: visit)
                     }
-                }
-                if let errorText {
-                    Text(errorText)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.ink.opacity(0.7))
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .plaque()
                 }
             }
             .padding(.horizontal, 16)
-            // The way back stands clear above the plaque, never on its edge.
-            .padding(.top, 48)
             .padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .topLeading) { back }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { drag in
+                    if drag.startLocation.x < 44, drag.translation.width > 70, abs(drag.translation.height) < 60 { back() }
+                }
+        )
         .task { await load() }
-    }
-
-    @Environment(\.dismiss) private var dismiss
-
-    private var back: some View {
-        Button {
-            dismiss()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 10, weight: .semibold))
-                Text("book")
-                    .font(Theme.label(.caption))
-                    .tracking(1)
-            }
-            .foregroundStyle(Theme.gilt)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Back to the guest book")
     }
 
     private func header(_ p: HouseClient.Visitor) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(p.place)
+            Text(p.placeSaid)
                 .font(.system(.title2, design: .serif).weight(.semibold))
                 .foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 3) {
-                if let line = p.lineSaid { Text(line) }
-                if !p.device.isEmpty { Text(p.device) }
-                if let languages = p.languages, !languages.isEmpty { Text("Speaks \(languages)") }
+                if let how = p.howSaid { Text(how) }
+                if let reads = p.readsSaid { Text(reads) }
                 if p.masked, let real = p.realRegion, !real.isEmpty {
                     Text("Behind a proxy; the device's clock says \(real).")
                 }
                 Text(came(p))
             }
-            .font(.footnote)
+            .font(.system(.footnote, design: .serif))
             .foregroundStyle(Theme.ink.opacity(0.72))
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
@@ -312,17 +314,17 @@ private struct VisitorDetailView: View {
     private func came(_ p: HouseClient.Visitor) -> String {
         let first = Date(timeIntervalSince1970: Double(p.first)).formatted(.dateTime.month(.abbreviated).day())
         let visits = p.visits == 1 ? "once" : "\(p.visits) times"
-        let from = p.source == "direct" ? "came straight here" : "came by \(p.source)"
+        let from = p.source == "direct" || p.source.isEmpty ? "came straight here" : "came by \(p.source)"
         return "First seen \(first), \(visits), \(Told.words(p.seconds)) in all; \(from)."
     }
 
+    // The kept page first, then the house's; a quiet house leaves the kept one.
     private func load() async {
-        guard let person, let address = Keychain.loadHouseAddress(), !address.isEmpty else { return }
-        do {
-            detail = try await HouseClient(baseAddress: address).visitor(person.id)
-        } catch {
-            errorText = "The house could not read this visit."
-        }
+        if detail == nil { detail = GuestBook.kept(person: person.id) }
+        guard let address = Keychain.loadHouseAddress(), !address.isEmpty,
+              let fresh = try? await HouseClient(baseAddress: address).visitor(person.id) else { return }
+        detail = fresh
+        GuestBook.keep(person: fresh)
     }
 }
 
@@ -345,7 +347,7 @@ private struct VisitLeaf: View {
             }
             if let line = arrival {
                 Text(line)
-                    .font(.footnote)
+                    .font(.system(.footnote, design: .serif))
                     .foregroundStyle(Theme.ink.opacity(0.72))
             }
             if !visit.steps.isEmpty {
@@ -361,8 +363,9 @@ private struct VisitLeaf: View {
                                 .lineLimit(1)
                             Spacer(minLength: 8)
                             Text(step.seconds > 0 ? Told.words(step.seconds) : "passed through")
-                                .font(.caption)
+                                .font(.system(.caption, design: .serif))
                                 .foregroundStyle(Theme.ink.opacity(0.6))
+                                .fixedSize()
                         }
                         .padding(.vertical, 6)
                     }
@@ -386,10 +389,10 @@ private struct VisitLeaf: View {
 
     private var arrival: String? {
         var bits: [String] = []
-        if let source = visit.source, source != "direct" { bits.append("by \(source)") }
-        if let device = visit.device, !device.isEmpty { bits.append(device) }
+        if let source = visit.source, source != "direct", !source.isEmpty { bits.append("by \(source)") }
+        if let device = visit.device, let said = Told.device(device) { bits.append(said.prefix(1).lowercased() + said.dropFirst()) }
         if let scroll = visit.scroll, scroll > 0 { bits.append("read \(scroll) percent of the way down") }
-        return bits.isEmpty ? nil : bits.joined(separator: " · ")
+        return bits.isEmpty ? nil : bits.joined(separator: ", ")
     }
 
     private static func plain(_ href: String) -> String {
@@ -418,11 +421,12 @@ private struct WhenMark: View {
             }
         }
         .foregroundStyle(today ? Theme.saffron : Theme.gilt)
+        .fixedSize()
         .layoutPriority(1)
     }
 }
 
-// Seconds said the way a person would.
+// What the house keeps as codes, said the way a person would.
 private enum Told {
     static func words(_ seconds: Int) -> String {
         switch seconds {
@@ -437,14 +441,85 @@ private enum Told {
             return (h == 1 ? "an hour" : "\(h) hours") + (m > 0 ? " \(m) min" : "")
         }
     }
+
+    // "mobile Android" is an Android phone; "Desktop macOS" is a Mac.
+    static func device(_ raw: String) -> String? {
+        let s = raw.lowercased()
+        if s.isEmpty || s == "?" { return nil }
+        if s.contains("iphone") { return "An iPhone" }
+        if s.contains("ipad") { return "An iPad" }
+        if s.contains("android") { return s.contains("tablet") ? "An Android tablet" : "An Android phone" }
+        if s.contains("windows") { return "A Windows computer" }
+        if s.contains("mac") { return "A Mac" }
+        if s.contains("linux") || s.contains("chrome os") { return "A Linux computer" }
+        if s.contains("mobile") { return "A phone" }
+        if s.contains("desktop") { return "A computer" }
+        return raw.prefix(1).uppercased() + raw.dropFirst()
+    }
+
+    // "Bharti Airtel Limited" is Bharti Airtel.
+    static func network(_ raw: String) -> String? {
+        var words = raw.split(separator: " ").map(String.init)
+        let tails: Set<String> = ["limited", "ltd", "ltd.", "inc", "inc.", "llc", "corp", "corp.", "corporation",
+                                  "co.", "company", "plc", "gmbh", "s.a.", "sa", "pvt", "pvt.", "private"]
+        while let last = words.last, tails.contains(last.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ","))) {
+            words.removeLast()
+        }
+        let said = words.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: ", "))
+        return said.isEmpty || said == "?" ? nil : said
+    }
+
+    // "en-IN,en-GB,hi" is English and Hindi.
+    static func languages(_ raw: String) -> String? {
+        var names: [String] = []
+        for tag in raw.split(separator: ",") {
+            let code = (tag.split(separator: ";").first?.split(separator: "-").first ?? "")
+                .trimmingCharacters(in: .whitespaces).lowercased()
+            guard !code.isEmpty, let name = Locale(identifier: "en_US").localizedString(forLanguageCode: code),
+                  !names.contains(name) else { continue }
+            names.append(name)
+        }
+        guard !names.isEmpty else { return nil }
+        return ListFormatter.localizedString(byJoining: Array(names.prefix(3)))
+    }
 }
 
 extension HouseClient.Visitor {
-    // The network and the kind of line, leaving out what the house could
-    // not tell (it letters an unknown as "?").
-    var lineSaid: String? {
-        let said = [network, kind].filter { !$0.isEmpty && $0 != "?" }
-        return said.isEmpty ? nil : said.joined(separator: ", ")
+    // "Shimla, IN" is Shimla, India: a country's code said as its name.
+    var placeSaid: String {
+        let parts = place.components(separatedBy: ", ")
+        guard parts.count > 1, let code = parts.last, code.count == 2, code == code.uppercased(),
+              let name = Locale(identifier: "en_US").localizedString(forRegionCode: code) else { return place }
+        return (parts.dropLast() + [name]).joined(separator: ", ")
+    }
+
+    // The device and the line it came on, in one plain sentence.
+    var howSaid: String? {
+        let thing = Told.device(device)
+        let on = Told.network(network)
+        let line: String? = switch kind.lowercased() {
+        case "mobile": "a mobile line"
+        case "home": "a home line"
+        case "an office", "office", "business": "an office line"
+        default: nil
+        }
+        let via: String? = switch (on, line) {
+        case let (on?, line?): "on \(on), \(line)"
+        case let (on?, nil): "on \(on)"
+        case let (nil, line?): "on \(line)"
+        default: nil
+        }
+        switch (thing, via) {
+        case let (thing?, via?): return "\(thing), \(via)."
+        case let (thing?, nil): return "\(thing)."
+        case let (nil, via?): return via.prefix(1).uppercased() + via.dropFirst() + "."
+        default: return nil
+        }
+    }
+
+    var readsSaid: String? {
+        guard let languages, let names = Told.languages(languages) else { return nil }
+        return "Reads \(names)."
     }
 }
 
