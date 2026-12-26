@@ -1,4 +1,5 @@
 import ImageIO
+import Photos
 import SwiftUI
 import UIKit
 
@@ -286,6 +287,32 @@ final class Gallery: ObservableObject {
     }
 
     private static let keptKey = "gallery.kept"
+
+    // What a hold on the painting alone came to (Prab, 2026-12-26 02:57: the
+    // hold "saves the thing as a picture on my phone", and the ones he saves
+    // there "have a lot of weight").
+    enum Saving { case saved, refused, failed }
+
+    // The work on the wall, as the phone holds it, added to his Photos. The
+    // phone asks only to add, never to read his library; the file is the
+    // phone's own, so this works with no house in reach. `staged` answers as
+    // Photos would, unasked, for the house's own eyes.
+    func saveToPhotos(staged: Bool = false) async -> Saving {
+        guard let p = painting else { return .failed }
+        if staged { return .saved }
+        let url = Self.file(p)
+        guard FileManager.default.fileExists(atPath: url.path) else { return .failed }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { return .refused }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+            }
+            return .saved
+        } catch {
+            return .failed
+        }
+    }
 
     // Whether the painting on the wall is yesterday's, kept by the phone.
     var showingYesterday: Bool { painting != nil && painting?.key == yesterday?.key }

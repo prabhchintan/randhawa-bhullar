@@ -223,6 +223,7 @@ struct Shell: View {
                     Taps.shared.begin("app")
                     if let id = gallery.painting?.id { Taps.shared.begin("painting", id: id) }
                     if Date.now.timeIntervalSince(home.readAt) > 60 { Task { await refresh() } }
+                    marks.flush()
                 } else if now == .background {
                     Taps.shared.leave()
                 }
@@ -292,9 +293,10 @@ struct Shell: View {
         Color.clear
             .contentShape(Rectangle())
             .ignoresSafeArea()
-            // The walk holds with `--keep-staged`, so its hold never files a work.
+            // The hold saves the work to his Photos, his heaviest mark; the
+            // walk holds with `--keep-staged`, so its hold never saves one.
             .onLongPressGesture(minimumDuration: 0.6, maximumDistance: 12) {
-                keep(staged: ProcessInfo.processInfo.arguments.contains("--keep-staged"))
+                save(staged: ProcessInfo.processInfo.arguments.contains("--keep-staged"))
             }
             .onTapGesture {
                 back()
@@ -327,8 +329,8 @@ struct Shell: View {
             .accessibilityHint("Double tap to bring Home back. Swipe up or down to turn.")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { back() }
-            .accessibilityAction(named: "Keep this painting") { keep() }
-            .accessibilityAction(named: likedNow ? "Take back the like" : "More like this") { like() }
+            .accessibilityAction(named: "Save to Photos") { save() }
+            .accessibilityAction(named: likedNow ? "Take back the like" : "More like this, and keep") { like() }
             .accessibilityAction(named: lessedNow ? "Take back the less" : "Less like this") { like("less") }
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -403,18 +405,42 @@ struct Shell: View {
     // and school or away; given already, the same act takes it back. One
     // dial, so the one given takes the other off. Held on the phone only
     // once heard.
+    // The second tap: more like this, and the work kept in the baithak, as
+    // one (Prab, 2026-12-26 02:57). Held on the phone at once and told to the
+    // house when it is in reach, so the gesture answers with no house at all.
+    // A like taken back leaves the work kept.
     private func like(_ mark: String = "more") {
         guard let p = gallery.painting, let id = p.id else { return }
         let on = !marks.has("painting", id, mark)
+        let title = p.title ?? ""
+        marks.toggle("painting", id, mark, title: title)
+        var kept = false
+        if on, mark == "more", !marks.has("painting", id, "keep") {
+            marks.toggle("painting", id, "keep", title: title)
+            kept = true
+        }
+        Taps.shared.note(mark == "more" ? (on ? "painting.like" : "painting.unlike") : (on ? "painting.less" : "painting.unless"), id: id)
+        let words = !on ? "Taken back" : mark == "less" ? "Less like this" : kept ? "More like this, and kept" : "More like this"
+        Task { await say(Foot(words: words, gilt: true), aloud: words) }
+    }
+
+    // The hold on the painting alone: the work into his Photos, and the
+    // heaviest of his marks with it. A save is a like and a keep as well.
+    private func save(staged: Bool = false) {
+        guard let p = gallery.painting, let id = p.id else { return }
         Task {
-            let told = await marks.tell("painting", id, mark, on: on, title: p.title ?? "")
-            if told == .heard {
-                Taps.shared.note(mark == "more" ? (on ? "painting.like" : "painting.unlike") : (on ? "painting.less" : "painting.unless"), id: id)
+            let answer = await gallery.saveToPhotos(staged: staged)
+            if answer == .saved, !staged {
+                let title = p.title ?? ""
+                for mark in ["save", "more", "keep"] where !marks.has("painting", id, mark) {
+                    marks.toggle("painting", id, mark, title: title)
+                }
+                Taps.shared.note("painting.save", id: id)
             }
-            let (words, gilt): (String, Bool) = switch told {
-            case .heard: on ? (mark == "more" ? "More like this" : "Less like this", true) : ("Taken back", true)
-            case .refused: ("Not taken; it will not hold", false)
-            case .unheard: ("Not taken; out of reach just now", false)
+            let (words, gilt): (String, Bool) = switch answer {
+            case .saved: ("Saved to your Photos", true)
+            case .refused: ("Not saved; Photos is closed to chintan in Settings", false)
+            case .failed: ("Not saved; the picture is not on the phone yet", false)
             }
             await say(Foot(words: words, gilt: gilt), aloud: words)
         }
