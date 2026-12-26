@@ -385,8 +385,11 @@ final class Gallery: ObservableObject {
         edge.shadowBlurRadius = 7 * u
         edge.shadowOffset = CGSize(width: 0, height: 1.5 * u)
         let set: [(NSAttributedString, CGSize)] = lines.map { line in
-            let text = NSAttributedString(string: line.words, attributes: [
-                .font: Fit.serif(line.size * u, italic: line.italic),
+            // Broken by sense, never on a stray word or two (Fit.sense).
+            let face = Fit.serif(line.size * u, italic: line.italic)
+            let words = Fit.sense(line.words, font: face, width: measure - 2).joined(separator: "\n")
+            let text = NSAttributedString(string: words, attributes: [
+                .font: face,
                 .foregroundColor: line.ink,
                 .paragraphStyle: para,
                 .shadow: edge,

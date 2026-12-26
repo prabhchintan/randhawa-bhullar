@@ -152,6 +152,63 @@ enum Fit {
         return said(tidy(fit))
     }
 
+    // A museum's line set over as many lines as it needs, each a whole
+    // piece of sense (Prab, 2026-12-26 08:58: "chunks of coherent info as
+    // opposed to random words or two at the end"). Whole when it fits; else
+    // broken after a comma, colon or semicolon, the pieces shared evenly
+    // between the lines; a piece too long for a line is shared out by its
+    // words, evenly again, a small word (of, the, and) never left at a
+    // line's end. No line is ever a stray word or two unless the piece is.
+    static func sense(_ text: String, font: UIFont, width: CGFloat) -> [String] {
+        if wide(text, font) <= width { return [text] }
+        var pieces: [String] = []
+        var cur = ""
+        for word in text.split(separator: " ") {
+            cur += (cur.isEmpty ? "" : " ") + word
+            if let last = word.last, ",;:".contains(last) { pieces.append(cur); cur = "" }
+        }
+        if !cur.isEmpty { pieces.append(cur) }
+        var lines: [String] = []
+        for line in even(pieces, font: font, width: width) {
+            if wide(line, font) <= width { lines.append(line); continue }
+            // One piece wider than the line: its words, small ones tied on.
+            var units: [String] = []
+            var carry = ""
+            for word in line.split(separator: " ") {
+                let w = carry + word
+                if word.count <= 3, word.last?.isLetter == true { carry = w + " " } else { units.append(w); carry = "" }
+            }
+            if !carry.isEmpty { units.append(carry.trimmingCharacters(in: .whitespaces)) }
+            lines += even(units, font: font, width: width)
+        }
+        return lines
+    }
+
+    // Units packed into the fewest lines the width allows, then the lines
+    // drawn in until they are near one length. A unit wider than the width
+    // stands alone.
+    private static func even(_ units: [String], font: UIFont, width: CGFloat) -> [String] {
+        func pack(_ limit: CGFloat) -> [String] {
+            var out: [String] = []
+            var cur = ""
+            for unit in units {
+                let t = cur.isEmpty ? unit : cur + " " + unit
+                if !cur.isEmpty, wide(t, font) > limit { out.append(cur); cur = unit } else { cur = t }
+            }
+            if !cur.isEmpty { out.append(cur) }
+            return out
+        }
+        let least = pack(width)
+        guard least.count > 1 else { return least }
+        var limit = wide(units.joined(separator: " "), font) / CGFloat(least.count)
+        while limit < width {
+            let tried = pack(limit)
+            if tried.count <= least.count, tried.allSatisfy({ wide($0, font) <= width || !$0.contains(" ") }) { return tried }
+            limit += width * 0.02
+        }
+        return least
+    }
+
     // The visitors' places: two only when both fit on the line, else the
     // first and how many more came.
     static func places(_ sub: String, count: Int, font: UIFont, width: CGFloat) -> String {
@@ -936,6 +993,31 @@ struct HomeView: View {
     }
 }
 
+// One line of the museum's card on the plaque, measured in the room it is
+// given and broken by sense (Fit.sense), never on a stray word.
+private struct SenseLine: View {
+    let words: String
+    let style: UIFont.TextStyle
+    let ink: Color
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var room: CGFloat = 0
+
+    var body: some View {
+        let size = UIFont.preferredFont(forTextStyle: style).pointSize
+        let lines = room > 0 ? Fit.sense(words, font: Fit.serif(size), width: room - 1) : [words]
+        Text(lines.joined(separator: "\n"))
+            .font(.system(size: size, design: .serif))
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { room = g.size.width }
+                    .onChange(of: g.size.width) { _, w in room = w }
+            })
+            .accessibilityLabel(words)
+    }
+}
+
 // The label held: the wall card read close up, the year in gilt, the title
 // in the serif, the artist and who they were, and under a hairline the
 // credit; then, as plain words to press, keep, more like this, and Settings.
@@ -968,25 +1050,19 @@ private struct LabelPlaque: View {
                             .foregroundStyle(Theme.ink)
                     }
                     if let about {
-                        Text(about)
-                            .font(.system(.footnote, design: .serif))
-                            .foregroundStyle(Theme.ink.opacity(0.75))
+                        SenseLine(words: about, style: .footnote, ink: Theme.ink.opacity(0.75))
                     }
                 }
             }
             if let medium = painting.medium, !medium.isEmpty {
-                Text(medium.plainDashes)
-                    .font(.system(.footnote, design: .serif))
-                    .foregroundStyle(Theme.ink.opacity(0.75))
+                SenseLine(words: medium.plainDashes, style: .footnote, ink: Theme.ink.opacity(0.75))
             }
             if let credit = painting.credit, !credit.isEmpty {
                 Rectangle()
                     .fill(Theme.gilt.opacity(0.5))
                     .frame(width: 36, height: 0.5)
                     .padding(.top, 2)
-                Text(credit.plainDashes)
-                    .font(.system(.caption, design: .serif))
-                    .foregroundStyle(Theme.ink.opacity(0.7))
+                SenseLine(words: credit.plainDashes, style: .caption, ink: Theme.ink.opacity(0.7))
             }
             Rectangle()
                 .fill(Theme.gilt.opacity(0.35))
