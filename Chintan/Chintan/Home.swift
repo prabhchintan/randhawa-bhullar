@@ -999,14 +999,15 @@ private struct SenseLine: View {
     let words: String
     let style: UIFont.TextStyle
     let ink: Color
+    var italic = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var room: CGFloat = 0
 
     var body: some View {
         let size = UIFont.preferredFont(forTextStyle: style).pointSize
-        let lines = room > 0 ? Fit.sense(words, font: Fit.serif(size), width: room - 1) : [words]
+        let lines = room > 0 ? Fit.sense(words, font: Fit.serif(size, italic: italic), width: room - 1) : [words]
         Text(lines.joined(separator: "\n"))
-            .font(.system(size: size, design: .serif))
+            .font(italic ? .system(size: size, design: .serif).italic() : .system(size: size, design: .serif))
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(GeometryReader { g in
@@ -1039,9 +1040,7 @@ private struct LabelPlaque: View {
                     .tracking(0.8)
                     .foregroundStyle(Theme.gilt)
             }
-            Text((painting.title ?? "").plainDashes)
-                .font(.system(.headline, design: .serif).weight(.regular).italic())
-                .foregroundStyle(Theme.ink)
+            SenseLine(words: (painting.title ?? "").plainDashes, style: .headline, ink: Theme.ink, italic: true)
             if !name.isEmpty || about != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if !name.isEmpty {
