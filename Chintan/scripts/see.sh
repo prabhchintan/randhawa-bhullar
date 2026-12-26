@@ -19,6 +19,9 @@
 #   home@line       the line opened on its plaque, with its marks
 #   home@label      the painting's label held: the museum's card, keep, Settings
 #   home@alone      the painting alone
+#   home@saved      the painting as a hold saves it to Photos, the museum's
+#                   card lettered bottom right; @saved-pale and @saved-dark
+#                   the same over a pale and a dark work
 #   home@old        a house without the one answer: Home from its older doors
 #   letter          the letter's masthead
 #   letter@deep     a long piece (a talk)
@@ -154,6 +157,8 @@ for mode in light dark; do
       home@empty) steer home empty; steer nobody 1 ;;
       home@pale) steer lead cma-152832 ;;
       home@dark) steer lead rijks-SK-A-4151 ;;
+      home@saved-pale) steer lead cma-152832; ARGS=(--open saved) ;;
+      home@saved-dark) steer lead rijks-SK-A-4151; ARGS=(--open saved) ;;
       home@old) steer nohome 1 ;;
       home@away) ;;
       letter) ARGS=(--open letter) ;;

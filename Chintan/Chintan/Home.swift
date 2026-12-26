@@ -191,9 +191,9 @@ struct Shell: View {
     @ObservedObject private var home = HomeStore.shared
     @ObservedObject private var marks = Marks.shared
     @Environment(\.scenePhase) private var phase
-    @State private var alone = Eyes.word == "alone"
+    @State private var alone = Eyes.word == "alone" || Eyes.word?.hasPrefix("saved") == true
     // The clock goes with the wall and comes back only once the wall has.
-    @State private var clockAway = Eyes.word == "alone"
+    @State private var clockAway = Eyes.word == "alone" || Eyes.word?.hasPrefix("saved") == true
     // A pinch on the painting alone: how far in, and from where.
     @GestureState(resetTransaction: Transaction(animation: .smooth)) private var pinch = Pinch()
     @State private var turned = 0

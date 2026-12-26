@@ -293,8 +293,10 @@ final class Gallery: ObservableObject {
     // there "have a lot of weight").
     enum Saving { case saved, refused, failed }
 
-    // The work on the wall, as the phone holds it, added to his Photos. The
-    // phone asks only to add, never to read his library; the file is the
+    // The work on the wall, as the phone holds it, added to his Photos with
+    // the museum's card lettered into its bottom right corner (Prab,
+    // 2026-12-26 08:21: "the descriptions saved as well ... long form").
+    // The phone asks only to add, never to read his library; the file is the
     // phone's own, so this works with no house in reach. `staged` answers as
     // Photos would, unasked, for the house's own eyes.
     func saveToPhotos(staged: Bool = false) async -> Saving {
@@ -304,14 +306,135 @@ final class Gallery: ObservableObject {
         guard FileManager.default.fileExists(atPath: url.path) else { return .failed }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { return .refused }
+        // The lettered picture is written beside nothing of the shelf's and
+        // let go once Photos has it; a picture that would not letter goes bare.
+        var lettered: URL?
+        if let raw = UIImage(contentsOfFile: url.path), let data = Self.lettered(raw, p) {
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("saved-" + p.key + ".jpg")
+            if (try? data.write(to: out, options: .atomic)) != nil { lettered = out }
+        }
+        defer { if let lettered { try? FileManager.default.removeItem(at: lettered) } }
+        let file = lettered ?? url
         do {
             try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: nil)
             }
             return .saved
         } catch {
             return .failed
         }
+    }
+
+    // The museum's whole card, the lines a saved picture carries: the title,
+    // who made it and who they were, when, of what, by whose gift, and the
+    // museum when the credit has not named it.
+    static func card(_ p: HouseClient.Painting) -> [(words: String, size: CGFloat, italic: Bool, ink: UIColor)] {
+        let bone = UIColor(red: 0.925, green: 0.910, blue: 0.875, alpha: 1)
+        let gilt = UIColor(red: 0.820, green: 0.690, blue: 0.420, alpha: 1)
+        var lines: [(words: String, size: CGFloat, italic: Bool, ink: UIColor)] = []
+        func add(_ words: String?, _ size: CGFloat, italic: Bool = false, ink: UIColor) {
+            let w = (words ?? "").plainDashes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !w.isEmpty { lines.append((w, size, italic, ink)) }
+        }
+        add(p.title ?? "Untitled", 40, italic: true, ink: bone)
+        var name = (p.artist ?? "").plainDashes, about: String?
+        if let open = name.range(of: " ("), name.hasSuffix(")") {
+            about = String(name[open.upperBound...].dropLast())
+            name = String(name[..<open.lowerBound])
+        }
+        add(name, 30, ink: bone)
+        add(about, 25, ink: bone.withAlphaComponent(0.88))
+        add(p.year, 27, ink: gilt)
+        add(p.medium, 25, ink: bone.withAlphaComponent(0.88))
+        add(p.credit, 25, ink: bone.withAlphaComponent(0.88))
+        if let source = p.source?.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces),
+           source.contains(" "), !(p.credit ?? "").localizedCaseInsensitiveContains(source) {
+            add(source, 25, ink: bone.withAlphaComponent(0.88))
+        }
+        return lines
+    }
+
+    // The picture with its card set in the bottom right, flush right, in the
+    // serif. The words must read on any ground (Prab: "in case the
+    // background is in a color that ends up blurring it"), so three things
+    // hold them: a soft dark shade spread from the corner, deeper the paler
+    // the paint under it; a dark edge round every letter; and bone ink.
+    // Sizes are in the phone frame's pixels (1179 wide) and follow the
+    // picture's own width. JPEG bytes; nil when the picture cannot be drawn.
+    static func lettered(_ raw: UIImage, _ p: HouseClient.Painting) -> Data? {
+        guard let cg = raw.cgImage else { return nil }
+        let size = CGSize(width: cg.width, height: cg.height)
+        guard size.width > 200, size.height > 200 else { return nil }
+        let lines = card(p)
+        guard !lines.isEmpty else { return nil }
+        let u = size.width / 1179
+        let wide = size.width > size.height
+        let measure = size.width * (wide ? 0.36 : 0.60)
+        let margin = CGSize(width: 58 * u, height: (wide ? 58 : 96) * u)
+        let para = NSMutableParagraphStyle()
+        para.alignment = .right
+        para.lineBreakMode = .byWordWrapping
+        para.lineSpacing = 3 * u
+        let edge = NSShadow()
+        edge.shadowColor = UIColor.black.withAlphaComponent(0.85)
+        edge.shadowBlurRadius = 7 * u
+        edge.shadowOffset = CGSize(width: 0, height: 1.5 * u)
+        let set: [(NSAttributedString, CGSize)] = lines.map { line in
+            let text = NSAttributedString(string: line.words, attributes: [
+                .font: Fit.serif(line.size * u, italic: line.italic),
+                .foregroundColor: line.ink,
+                .paragraphStyle: para,
+                .shadow: edge,
+            ])
+            let box = text.boundingRect(with: CGSize(width: measure, height: .greatestFiniteMagnitude),
+                                        options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            return (text, CGSize(width: ceil(box.width), height: ceil(box.height)))
+        }
+        let gap = 9 * u
+        let blockH = set.reduce(0) { $0 + $1.1.height } + gap * CGFloat(set.count - 1)
+        let blockW = set.map { $0.1.width }.max() ?? measure
+        let block = CGRect(x: size.width - margin.width - blockW, y: size.height - margin.height - blockH, width: blockW, height: blockH)
+
+        // How pale the paint under the card is, 0 to 1, from that corner
+        // drawn down to one pixel.
+        var pale: CGFloat = 0.5
+        var px = [UInt8](repeating: 0, count: 4)
+        if let corner = cg.cropping(to: block.insetBy(dx: -20 * u, dy: -20 * u).intersection(CGRect(origin: .zero, size: size))),
+           let one = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+            one.interpolationQuality = .medium
+            one.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            pale = (0.2126 * CGFloat(px[0]) + 0.7152 * CGFloat(px[1]) + 0.0722 * CGFloat(px[2])) / 255
+        }
+        let depth = 0.38 + 0.44 * pale   // the shade at its deepest: light on dark paint, heavy on pale
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIImage(cgImage: cg).draw(in: CGRect(origin: .zero, size: size))
+            // The shade: an ellipse of dark centred on the corner itself,
+            // whole under the words and gone well before the picture's middle.
+            let c = ctx.cgContext
+            let a = (blockW + margin.width) * 1.9, b = (blockH + margin.height) * 1.9
+            let colours = [UIColor.black.withAlphaComponent(depth).cgColor,
+                           UIColor.black.withAlphaComponent(depth * 0.86).cgColor,
+                           UIColor.black.withAlphaComponent(0).cgColor] as CFArray
+            if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours, locations: [0, 0.58, 1]) {
+                c.saveGState()
+                c.translateBy(x: size.width, y: size.height)
+                c.scaleBy(x: a, y: b)
+                c.drawRadialGradient(fade, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1, options: [])
+                c.restoreGState()
+            }
+            var y = block.minY
+            for (text, box) in set {
+                text.draw(with: CGRect(x: block.maxX - measure, y: y, width: measure, height: box.height),
+                          options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+                y += box.height + gap
+            }
+        }
+        return drawn.jpegData(compressionQuality: 0.94)
     }
 
     // Whether the painting on the wall is yesterday's, kept by the phone.
@@ -414,8 +537,14 @@ final class Gallery: ObservableObject {
         if ui == nil, let address = Keychain.loadHouseAddress(), !address.isEmpty {
             ui = await picture(p, from: HouseClient(baseAddress: address))
         }
-        guard let ui, painting?.key == p.key else { return }
+        guard var ui, painting?.key == p.key else { return }
         hold(ui, for: p.key)
+        // For the house's eyes (`--open saved`): the picture as a hold would
+        // save it, lettered, so a plate can be taken of the card.
+        if Eyes.word?.hasPrefix("saved") == true, let raw = UIImage(contentsOfFile: Self.file(p).path),
+           let data = Self.lettered(raw, p), let seen = UIImage(data: data) {
+            ui = seen
+        }
         #if targetEnvironment(macCatalyst)
         // The wall turns by a slow crossfade: the old picture stays whole
         // under the new one while it comes up, so nothing dips and nothing slides.
