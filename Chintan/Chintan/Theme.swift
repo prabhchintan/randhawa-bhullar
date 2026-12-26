@@ -88,7 +88,12 @@ final class Gallery: ObservableObject {
             }
             shelf = saved
             let first = chosen(in: saved)
-            if let ui = Self.quick(Self.file(first)) {
+            if var ui = Self.quick(Self.file(first)) {
+                // For the house's eyes (`--open saved`), as in show().
+                if Eyes.word?.hasPrefix("saved") == true, let raw = UIImage(contentsOfFile: Self.file(first).path),
+                   let data = Self.lettered(raw, first), let seen = UIImage(data: data) {
+                    ui = seen
+                }
                 painting = first
                 image = ui
                 hold(ui, for: first.key)
