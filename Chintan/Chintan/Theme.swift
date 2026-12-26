@@ -349,7 +349,9 @@ final class Gallery: ObservableObject {
         }
         add(name, 30, ink: bone)
         add(about, 25, ink: bone.withAlphaComponent(0.88))
-        add(p.year, 27, ink: gilt)
+        // A year the maker's line has already said ("China, Qing dynasty
+        // (1644-1911)", 1644-1911) is not said twice.
+        if (p.year ?? "").plainDashes != (about ?? "") { add(p.year, 27, ink: gilt) }
         add(p.medium, 25, ink: bone.withAlphaComponent(0.88))
         add(p.credit, 25, ink: bone.withAlphaComponent(0.88))
         if let source = p.source?.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces),

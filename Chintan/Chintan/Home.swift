@@ -155,58 +155,61 @@ enum Fit {
     // A museum's line set over as many lines as it needs, each a whole
     // piece of sense (Prab, 2026-12-26 08:58: "chunks of coherent info as
     // opposed to random words or two at the end"). Whole when it fits; else
-    // broken after a comma, colon or semicolon, the pieces shared evenly
-    // between the lines; a piece too long for a line is shared out by its
-    // words, evenly again, a small word (of, the, and) never left at a
-    // line's end. No line is ever a stray word or two unless the piece is.
+    // on the fewest lines, broken where it costs least: free after a comma,
+    // colon or semicolon, dearer between plain words, never after a small
+    // word, and the lines kept near one length, so none is a stray word.
     static func sense(_ text: String, font: UIFont, width: CGFloat) -> [String] {
         if wide(text, font) <= width { return [text] }
-        var pieces: [String] = []
-        var cur = ""
-        for word in text.split(separator: " ") {
-            cur += (cur.isEmpty ? "" : " ") + word
-            if let last = word.last, ",;:".contains(last) { pieces.append(cur); cur = "" }
+        let words = text.split(separator: " ").map(String.init)
+        let m = words.count
+        guard m > 1, m <= 80 else { return [text] }
+        // The fewest lines the width allows, filling each to the edge.
+        var least = 1, cur = ""
+        for word in words {
+            let t = cur.isEmpty ? word : cur + " " + word
+            if !cur.isEmpty, wide(t, font) > width { least += 1; cur = word } else { cur = t }
         }
-        if !cur.isEmpty { pieces.append(cur) }
-        var lines: [String] = []
-        for line in even(pieces, font: font, width: width) {
-            if wide(line, font) <= width { lines.append(line); continue }
-            // One piece wider than the line: its words, small ones tied on.
-            var units: [String] = []
-            var carry = ""
-            for word in line.split(separator: " ") {
-                let w = carry + word
-                if word.count <= 3, word.last?.isLetter == true { carry = w + " " } else { units.append(w); carry = "" }
+        // What a break after word i costs: nothing at a joint (a comma, colon
+        // or semicolon), a toll elsewhere, far more after a
+        // small word (of, the, and), which never ends a line.
+        func toll(_ i: Int) -> CGFloat {
+            let word = words[i]
+            if let last = word.last, ",;:".contains(last) { return 0 }
+            if word.count <= 3, word.allSatisfy({ $0.isLetter }) { return width * width * 4 }
+            return width * width * 0.15
+        }
+        let far = CGFloat.greatestFiniteMagnitude
+        // The best setting on n lines: the least sum of squared line widths and
+        // tolls. Returns the lines, their cost, and how many breaks fell off a joint.
+        func set(_ n: Int) -> (lines: [String], cost: CGFloat, rough: Int)? {
+            guard n >= 1, n <= m else { return nil }
+            var best = [[CGFloat]](repeating: [CGFloat](repeating: far, count: m + 1), count: n + 1)
+            var from = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+            best[0][0] = 0
+            for k in 1...n {
+                for i in k...m {
+                    for j in (k - 1)..<i where best[k - 1][j] < far {
+                        let w = wide(words[j..<i].joined(separator: " "), font)
+                        if w > width, i - j > 1 { continue }
+                        let cost = best[k - 1][j] + w * w + (i < m ? toll(i - 1) : 0)
+                        if cost < best[k][i] { best[k][i] = cost; from[k][i] = j }
+                    }
+                }
             }
-            if !carry.isEmpty { units.append(carry.trimmingCharacters(in: .whitespaces)) }
-            lines += even(units, font: font, width: width)
-        }
-        return lines
-    }
-
-    // Units packed into the fewest lines the width allows, then the lines
-    // drawn in until they are near one length. A unit wider than the width
-    // stands alone.
-    private static func even(_ units: [String], font: UIFont, width: CGFloat) -> [String] {
-        func pack(_ limit: CGFloat) -> [String] {
-            var out: [String] = []
-            var cur = ""
-            for unit in units {
-                let t = cur.isEmpty ? unit : cur + " " + unit
-                if !cur.isEmpty, wide(t, font) > limit { out.append(cur); cur = unit } else { cur = t }
+            guard best[n][m] < far else { return nil }
+            var lines: [String] = [], rough = 0, i = m
+            for k in stride(from: n, to: 0, by: -1) {
+                let j = from[k][i]
+                lines.insert(words[j..<i].joined(separator: " "), at: 0)
+                if j > 0, toll(j - 1) > 0 { rough += 1 }
+                i = j
             }
-            if !cur.isEmpty { out.append(cur) }
-            return out
+            return (lines, best[n][m], rough)
         }
-        let least = pack(width)
-        guard least.count > 1 else { return least }
-        var limit = wide(units.joined(separator: " "), font) / CGFloat(least.count)
-        while limit < width {
-            let tried = pack(limit)
-            if tried.count <= least.count, tried.allSatisfy({ wide($0, font) <= width || !$0.contains(" ") }) { return tried }
-            limit += width * 0.02
-        }
-        return least
+        guard let tight = set(least) else { return [text] }
+        // One line more is taken only when it lets every break fall at a joint.
+        if tight.rough > 0, let loose = set(least + 1), loose.rough == 0 { return loose.lines }
+        return tight.lines
     }
 
     // The visitors' places: two only when both fit on the line, else the
