@@ -1062,7 +1062,7 @@ private struct LabelPlaque: View {
                     .fill(Theme.gilt.opacity(0.5))
                     .frame(width: 36, height: 0.5)
                     .padding(.top, 2)
-                SenseLine(words: credit.plainDashes, style: .caption, ink: Theme.ink.opacity(0.7))
+                SenseLine(words: credit.plainDashes, style: .caption1, ink: Theme.ink.opacity(0.7))
             }
             Rectangle()
                 .fill(Theme.gilt.opacity(0.35))
