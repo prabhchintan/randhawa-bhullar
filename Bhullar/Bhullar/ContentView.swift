@@ -26,6 +26,33 @@ struct ContentView: View {
     /// foreground is as fresh as the data can be.
     @State private var moments: [Moment] = []
 
+    /// The day's painting, the ground under the grid. Read from the kept
+    /// copy on the first frame; with none on the phone the grid stands on
+    /// the plain ground and nothing says so.
+    @ObservedObject private var feed = Feed.shared
+    @Environment(\.colorScheme) private var scheme
+    /// The painting alone: every control gone until the next tap.
+    @State private var alone = false
+    /// The museum's card, raised by a hold on the painting's line.
+    @State private var labelOpen = false
+
+    private var hasArt: Bool { feed.image != nil }
+
+    /// Graphite or bone for the time gone, saffron for now and nothing
+    /// else, gilt for a day that holds a memory.
+    private var palette: DotPalette {
+        DotPalette(
+            elapsed: Theme.ink,
+            today: Theme.saffron,
+            remaining: Theme.ink.opacity(hasArt ? 0.24 : 0.15),
+            memory: Theme.gilt
+        )
+    }
+
+    /// How much of the ground lies over the painting so the dots and the
+    /// words read on any work: bone by day, lamp black at night.
+    private var veil: Double { scheme == .dark ? 0.66 : 0.62 }
+
     private var scale: TimeScale { TimeScale(rawValue: scaleRaw) ?? .days }
 
     /// The year picker only makes sense where a dot stands for a slice of
@@ -59,151 +86,10 @@ struct ContentView: View {
     }
 
     var body: some View {
-        // Ticks at every minute boundary while visible and catches up on
-        // foregrounding, so the grid is always current at every scale; the
-        // minute grid visibly fills as you watch.
-        TimelineView(.everyMinute) { timeline in
-            let effectiveDate = supportsYearPicker ? referenceDate(for: timeline.date) : timeline.date
-            let position = scale.position(date: effectiveDate)
-            let onThisDayCount = memoryStore.memories.onThisDayIDs(now: timeline.date).count
-
-            VStack(spacing: 28) {
-                DotGrid(
-                    position: position,
-                    highlighted: memoryHighlights(at: effectiveDate),
-                    selected: opened?.unit,
-                    onSelectUnit: { unit in
-                        opened = OpenedDot(unit: unit, scale: scale, reference: effectiveDate)
-                    },
-                    unitName: scale.unitName,
-                    marksCurrent: !supportsYearPicker || yearOffset == 0
-                )
-                .accessibilityIdentifier("grid")
-                .id("\(scaleRaw)-\(yearOffset)")
-                .transition(.opacity)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                VStack(spacing: 6) {
-                    Text("\(position.percent)%")
-                        .font(.system(size: percentSize, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                    // One line while it fits; at the accessibility sizes the
-                    // count and what is left stack instead of truncating.
-                    Group {
-                        if typeSize.isAccessibilitySize {
-                            VStack(spacing: 2) {
-                                Text("\(scale.unitName) \(position.index) of \(position.total)")
-                                Text("\(position.remaining) left")
-                            }
-                        } else {
-                            Text("\(scale.unitName) \(position.index) of \(position.total) · \(position.remaining) left")
-                        }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .accessibilityElement(children: .combine)
-                    if supportsYearPicker, let earliestPastYear {
-                        HStack(spacing: 20) {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.2)) { yearOffset -= 1 }
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Previous year")
-                            .disabled(currentYear + yearOffset <= earliestPastYear)
-
-                            Text(String(currentYear + yearOffset))
-                                .font(.caption.monospacedDigit())
-
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.2)) { yearOffset += 1 }
-                            } label: {
-                                Image(systemName: "chevron.right")
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Next year")
-                            .disabled(yearOffset >= 0)
-                        }
-                        .foregroundStyle(.secondary)
-                        .buttonStyle(.plain)
-                        .padding(.vertical, -12)
-                    }
-                    if !memoryStore.memories.isEmpty {
-                        Button {
-                            showingMemories = true
-                        } label: {
-                            Text(memoriesLabel(onThisDay: onThisDayCount))
-                                .font(.caption)
-                                .foregroundStyle(onThisDayCount > 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
-                                // A finger's worth of target, without
-                                // pushing the lines around it apart.
-                                .padding(.vertical, 12)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, -12)
-                        .accessibilityIdentifier("memories")
-                    }
-                    Text("swipe to change scale · tap a dot to open it")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // Clear of the plus in the corner, however many
-                        // lines the hint wraps to.
-                        .padding(.horizontal, 30)
-                }
-            }
+        Wall(feed: feed, alone: $alone, veil: veil) { save in
+            face(save: save)
         }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 28)
-        // Extra clearance up top, not just 28: the envelope button in the
-        // topTrailing overlay below reaches about 58pt in from the corner,
-        // and at the finer scales (hours, minutes) the grid tiles edge to
-        // edge with no natural gutter, so a plain 28 let it draw right under
-        // the button.
-        .padding(.top, 64)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
-        // Swiping is the zoom now, which leaves the tap free to mean "open
-        // this one". A horizontal drag only, so a downward flick still belongs
-        // to whatever sheet is on screen.
-        .gesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    let target = value.translation.width < 0 ? scale.next : scale.previous
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        scaleRaw = target.rawValue
-                    }
-                }
-        )
-        .overlay(alignment: .bottomTrailing) {
-            Button {
-                composing = true
-            } label: {
-                CornerGlyph(systemName: "plus")
-            }
-            .accessibilityLabel("Remember")
-            .accessibilityShowsLargeContentViewer()
-            .accessibilityIdentifier("remember")
-            .padding(17)
-        }
-        .overlay(alignment: .topTrailing) {
-            Button {
-                writeToMakers()
-            } label: {
-                CornerGlyph(systemName: "envelope")
-            }
-            .accessibilityLabel("Write to the makers")
-            .accessibilityShowsLargeContentViewer()
-            .accessibilityIdentifier("write")
-            .padding(17)
-        }
+        .tint(Theme.gilt)
         .sheet(isPresented: $composing) {
             MemoryComposerView(
                 prompt: "What is worth remembering right now?",
@@ -253,11 +139,15 @@ struct ContentView: View {
             CloudSync.shared?.fetchNow()
             moments = MomentPersistence.load()
         }
+        // The day's art: a new day hangs its own work, and the lists are
+        // read at most once a day. Out of reach, the kept copy stays.
+        .task { await feed.wake() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 memoryStore.reloadFromDisk()
                 CloudSync.shared?.fetchNow()
                 moments = MomentPersistence.load()
+                Task { await feed.wake() }
             }
         }
         // Randhawa's trail, or a fetch from iCloud, can add dots while Bhullar
@@ -265,6 +155,252 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: MomentSync.didChangeExternally)) { _ in
             moments = MomentPersistence.load()
         }
+    }
+
+    /// Everything that stands on the painting: the grid, the legend at its
+    /// foot, the two corner controls, and the museum's card when held.
+    private func face(save: @escaping () -> Void) -> some View {
+        // Ticks at every minute boundary while visible and catches up on
+        // foregrounding, so the grid is always current at every scale; the
+        // minute grid visibly fills as you watch.
+        TimelineView(.everyMinute) { timeline in
+            let effectiveDate = supportsYearPicker ? referenceDate(for: timeline.date) : timeline.date
+            let position = scale.position(date: effectiveDate)
+            let onThisDayCount = memoryStore.memories.onThisDayIDs(now: timeline.date).count
+
+            VStack(spacing: 28) {
+                DotGrid(
+                    position: position,
+                    palette: palette,
+                    highlighted: memoryHighlights(at: effectiveDate),
+                    selected: opened?.unit,
+                    onSelectUnit: { unit in
+                        opened = OpenedDot(unit: unit, scale: scale, reference: effectiveDate)
+                    },
+                    unitName: scale.unitName,
+                    marksCurrent: !supportsYearPicker || yearOffset == 0
+                )
+                .accessibilityIdentifier("grid")
+                .id("\(scaleRaw)-\(yearOffset)")
+                .transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                VStack(spacing: 6) {
+                    Text("\(position.percent)%")
+                        .font(.system(size: percentSize, weight: .regular, design: .serif))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.ink)
+                    // One line while it fits; at the accessibility sizes the
+                    // count and what is left stack instead of truncating.
+                    Group {
+                        if typeSize.isAccessibilitySize {
+                            VStack(spacing: 2) {
+                                Text("\(scale.unitName) \(position.index) of \(position.total)")
+                                Text("\(position.remaining) left")
+                            }
+                        } else {
+                            Text("\(scale.unitName) \(position.index) of \(position.total) · \(position.remaining) left")
+                        }
+                    }
+                    .font(Theme.label(.subheadline))
+                    .tracking(1)
+                    .foregroundStyle(Theme.ink.opacity(0.78))
+                    .multilineTextAlignment(.center)
+                    .accessibilityElement(children: .combine)
+                    if supportsYearPicker, let earliestPastYear {
+                        HStack(spacing: 20) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { yearOffset -= 1 }
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Previous year")
+                            .disabled(currentYear + yearOffset <= earliestPastYear)
+
+                            Text(String(currentYear + yearOffset))
+                                .font(Theme.serif(.caption).monospacedDigit())
+
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { yearOffset += 1 }
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Next year")
+                            .disabled(yearOffset >= 0)
+                        }
+                        .foregroundStyle(Theme.ink.opacity(0.78))
+                        .buttonStyle(.plain)
+                        .padding(.vertical, -12)
+                    }
+                    if !memoryStore.memories.isEmpty {
+                        Button {
+                            showingMemories = true
+                        } label: {
+                            Text(memoriesLabel(onThisDay: onThisDayCount))
+                                .font(Theme.label(.caption))
+                                .tracking(0.8)
+                                .foregroundStyle(onThisDayCount > 0 ? Theme.gilt : Theme.ink.opacity(0.6))
+                                // A finger's worth of target, without
+                                // pushing the lines around it apart.
+                                .padding(.vertical, 12)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, -12)
+                        .accessibilityIdentifier("memories")
+                    }
+                    paintingLine
+                    Text("swipe to change scale · tap a dot to open it")
+                        .font(Theme.serif(.caption2, italic: true))
+                        .foregroundStyle(Theme.ink.opacity(0.55))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        // Clear of the plus in the corner, however many
+                        // lines the hint wraps to.
+                        .padding(.horizontal, 30)
+                }
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 28)
+        // Extra clearance up top, not just 28: the envelope button in the
+        // topTrailing overlay below reaches about 58pt in from the corner,
+        // and at the finer scales (hours, minutes) the grid tiles edge to
+        // edge with no natural gutter, so a plain 28 let it draw right under
+        // the button.
+        .padding(.top, 64)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Under the legend the ground gathers a little, so its small words
+        // read on any work. A shade for reading, not a decoration.
+        .background(alignment: .bottom) {
+            if hasArt {
+                LinearGradient(colors: [Theme.ground.opacity(0), Theme.ground.opacity(0.6)],
+                               startPoint: .top, endPoint: .bottom)
+                    .containerRelativeFrame(.vertical) { height, _ in height * 0.42 }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .opacity(labelOpen ? 0.35 : 1)
+        .contentShape(Rectangle())
+        // Swiping is the zoom now, which leaves the tap free to mean "open
+        // this one". A horizontal drag only, so a downward flick still belongs
+        // to whatever sheet is on screen.
+        .gesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    let target = value.translation.width < 0 ? scale.next : scale.previous
+                    Haptic.tick()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        scaleRaw = target.rawValue
+                    }
+                }
+        )
+        // A pinch outward leaves the painting alone, as a tap on its line does.
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { pinch in
+                    if pinch.magnification > 1.12, hasArt, !alone, !labelOpen {
+                        withAnimation(.smooth) { alone = true }
+                    }
+                }
+        )
+        .overlay(alignment: .bottomTrailing) {
+            Button {
+                composing = true
+            } label: {
+                CornerGlyph(systemName: "plus")
+            }
+            .accessibilityLabel("Remember")
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityIdentifier("remember")
+            .padding(17)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                writeToMakers()
+            } label: {
+                CornerGlyph(systemName: "envelope")
+            }
+            .accessibilityLabel("Write to the makers")
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityIdentifier("write")
+            .padding(17)
+        }
+        .overlay(alignment: .bottom) {
+            if labelOpen, let work = feed.work {
+                ZStack(alignment: .bottom) {
+                    // A tap anywhere off the card folds it.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .ignoresSafeArea()
+                        .onTapGesture { foldLabel() }
+                        .accessibilityHidden(true)
+                    LabelPlaque(
+                        work: work,
+                        liked: feed.liked(work),
+                        like: { Haptic.tick(); feed.like(work) },
+                        save: { foldLabel(); save() }
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+                    .accessibilityAction(.escape) { foldLabel() }
+                }
+            }
+        }
+        .onChange(of: labelOpen) { _, open in if open { Haptic.soft() } }
+        // The card follows the work: when the wall goes bare, it folds.
+        .onChange(of: hasArt) { _, has in if !has { labelOpen = false } }
+    }
+
+    private func foldLabel() {
+        withAnimation(.snappy) { labelOpen = false }
+    }
+
+    /// The painting's label in one quiet line: its title in short, who made
+    /// it and when, cut on a whole phrase. A tap leaves the painting alone;
+    /// a hold raises the museum's card.
+    @ViewBuilder private var paintingLine: some View {
+        if hasArt, let work = feed.work {
+            ViewThatFits(in: .horizontal) {
+                paintingText(work.brief).fixedSize()
+                paintingText(work.shortTitle).fixedSize()
+                paintingText(work.shortTitle).lineLimit(2)
+            }
+            .multilineTextAlignment(.center)
+            // A finger's worth of target, and clear of the plus.
+            .padding(.vertical, 12)
+            .padding(.horizontal, 30)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 24) {
+                withAnimation(.snappy) { labelOpen = true }
+            }
+            .onTapGesture {
+                withAnimation(.smooth) { alone = true }
+            }
+            .padding(.vertical, -8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Today's painting: " + work.brief.replacingOccurrences(of: "  \u{00B7}  ", with: ", "))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Shows the painting alone")
+            .accessibilityAction { withAnimation(.smooth) { alone = true } }
+            .accessibilityAction(named: "The museum's label") { withAnimation(.snappy) { labelOpen = true } }
+            .accessibilityIdentifier("painting")
+        }
+    }
+
+    private func paintingText(_ words: String) -> some View {
+        Text(words)
+            .font(Theme.serif(.caption, italic: true))
+            .foregroundStyle(Theme.ink.opacity(0.72))
     }
 
     /// The units of the visible scale that hold at least one memory: same
@@ -305,7 +441,8 @@ struct ContentView: View {
     }
 }
 
-/// A corner control: a 38 point circle inside a 44 point target. The glyph
+/// A corner control: a 38 point plaque, round, with its gilt hairline,
+/// inside a 44 point target. The glyph
 /// stops growing at the largest standard size so it never outgrows its
 /// circle; at the accessibility sizes a long press shows it large instead.
 private struct CornerGlyph: View {
@@ -315,9 +452,10 @@ private struct CornerGlyph: View {
         Image(systemName: systemName)
             .font(.body.weight(.medium))
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(.primary)
+            .foregroundStyle(Theme.ink)
             .frame(width: 38, height: 38)
-            .background(.thinMaterial, in: Circle())
+            .background(Theme.plaque.opacity(0.92), in: Circle())
+            .overlay(Circle().strokeBorder(Theme.gilt.opacity(0.55), lineWidth: 0.5))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
@@ -393,72 +531,140 @@ private func visits(in moments: [Moment], radiusMeters: Double = 150) -> [Visit]
     return result
 }
 
-/// What one dot held: where you were, and what you kept. This is the whole
-/// point of the pairing. Randhawa gathers the places; Bhullar is where they
-/// come back, filed under the hour they happened.
+/// What one dot held: where you were, and what you kept, on a plaque over
+/// that day's painting. This is the whole point of the pairing. Randhawa
+/// gathers the places; Bhullar is where they come back, filed under the hour
+/// they happened.
 private struct DotDetailSheet: View {
     let dot: OpenedDot
     @ObservedObject var store: MemoryStore
     /// Handed in already loaded, so tapping a dot never touches the disk.
     let moments: [Moment]
     @ObservedObject private var placeNames = PlaceNames.shared
+    @ObservedObject private var feed = Feed.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var stays: [Visit] = []
     @State private var memories: [Memory] = []
+    /// The day's own work, when the phone holds its picture. A day still
+    /// ahead keeps its painting for the day itself.
+    @State private var work: Work?
+    @State private var picture: UIImage?
 
     var body: some View {
         NavigationStack {
-            Group {
-                if dot.isFuture {
-                    empty("Not yet.", "This one has not happened.")
-                } else if stays.isEmpty && memories.isEmpty {
-                    empty("Nothing kept.", emptyDetail)
-                } else {
-                    List {
-                        if !stays.isEmpty {
-                            Section("Where you were") {
+            GeometryReader { frame in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        head
+                        if dot.isFuture {
+                            empty("Not yet.", "This one has not happened.")
+                        } else if stays.isEmpty && memories.isEmpty {
+                            empty("Nothing kept.", emptyDetail)
+                        } else {
+                            if !stays.isEmpty {
+                                section("Where you were")
                                 ForEach(stays) { stay in
                                     row(for: stay)
                                 }
                             }
-                        }
-                        if !memories.isEmpty {
-                            Section("What you kept") {
+                            if !memories.isEmpty {
+                                section("What you kept")
                                 ForEach(memories) { memory in
                                     NavigationLink {
                                         MemoryDetailView(memory: memory, photoURL: store.photoURL(for: memory))
                                     } label: {
                                         MemoryRow(memory: memory, photoURL: store.photoURL(for: memory))
+                                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                            .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
+                        if let work, picture != nil {
+                            section("The day's painting")
+                            LabelLines(work: work)
+                                .padding(.top, 8)
+                        }
                     }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .plaque()
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
+                    // The plaque stands at the foot, the painting seen above
+                    // it; a long day scrolls.
+                    .frame(maxWidth: .infinity, minHeight: frame.size.height, alignment: .bottom)
                 }
             }
-            .navigationTitle(dot.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .background { PaintedGround(image: picture, whole: false) }
+            .toolbar(.hidden, for: .navigationBar)
         }
+        .tint(Theme.gilt)
         .presentationDetents([.medium, .large])
+        .presentationBackground(Theme.ground)
         .onAppear(perform: load)
+        .task(id: feed.kept) { await hang() }
+    }
+
+    /// The plaque's head: which unit this is in small gilt capitals, the
+    /// way out beside it, and the day's own name in the serif.
+    private var head: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(dot.scale.unitName) \(dot.unit)")
+                    .font(Theme.label(.caption))
+                    .tracking(1)
+                    .foregroundStyle(Theme.gilt)
+                Spacer(minLength: 12)
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done")
+                        .font(Theme.label(.footnote))
+                        .tracking(1)
+                        .foregroundStyle(Theme.gilt)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -12)
+            }
+            Text(dot.title)
+                .font(Theme.serif(.title3))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func section(_ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Hairline(strength: 0.4)
+            Text(name)
+                .font(Theme.label(.caption))
+                .tracking(1)
+                .foregroundStyle(Theme.gilt)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 2)
     }
 
     private func row(for stay: Visit) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(placeNames.name(for: stay.coordinate) ?? "Locating…")
-                .font(.body)
+                .font(Theme.serif(.body))
+                .foregroundStyle(Theme.ink)
             Text(timeSpan(of: stay))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Theme.serif(.caption))
+                .foregroundStyle(Theme.ink.opacity(0.7))
                 .monospacedDigit()
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
         .onAppear { placeNames.resolve(stay.coordinate) }
     }
 
@@ -477,22 +683,32 @@ private struct DotDetailSheet: View {
     }
 
     private func empty(_ title: String, _ detail: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(Theme.serif(.headline, italic: true))
+                .foregroundStyle(Theme.ink)
             Text(detail)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .font(Theme.serif(.subheadline))
+                .foregroundStyle(Theme.ink.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func load() {
         guard let interval = dot.interval else { return }
         stays = visits(in: moments.within(interval))
         memories = store.memories.within(interval)
+    }
+
+    /// The painting of the day this dot begins on, from the kept copy only.
+    /// Nothing is asked of the network for a day opened.
+    private func hang() async {
+        guard !dot.isFuture, let start = dot.interval?.start, let lead = feed.lead(on: start) else { return }
+        guard let found = await feed.picture(of: lead) else { return }
+        work = lead
+        picture = found
     }
 }
 

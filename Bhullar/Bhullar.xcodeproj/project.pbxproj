@@ -28,6 +28,13 @@
 		B00000000000000000000027 /* MomentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0000000000000000000000C /* MomentStore.swift */; };
 		B00000000000000000000028 /* MemoryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0000000000000000000000D /* MemoryModel.swift */; };
 		B00000000000000000000029 /* MailComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000012 /* MailComposer.swift */; };
+		B00000000000000000000031 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000021 /* Theme.swift */; };
+		B00000000000000000000032 /* Feed.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000022 /* Feed.swift */; };
+		B00000000000000000000033 /* PaintedGround.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000023 /* PaintedGround.swift */; };
+		B00000000000000000000034 /* LabelPlaque.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000024 /* LabelPlaque.swift */; };
+		B00000000000000000000035 /* Alone.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000025 /* Alone.swift */; };
+		B00000000000000000000036 /* Fit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000026 /* Fit.swift */; };
+		B00000000000000000000037 /* Haptic.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000027 /* Haptic.swift */; };
 		B000000000000000000000EE /* BhullarWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D0000000000000000000000B /* BhullarWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -83,6 +90,13 @@
 		D00000000000000000000010 /* MemoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryViews.swift; sourceTree = "<group>"; };
 		D00000000000000000000011 /* PlaceNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceNames.swift; sourceTree = "<group>"; };
 		D00000000000000000000012 /* MailComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailComposer.swift; sourceTree = "<group>"; };
+		D00000000000000000000021 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		D00000000000000000000022 /* Feed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feed.swift; sourceTree = "<group>"; };
+		D00000000000000000000023 /* PaintedGround.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintedGround.swift; sourceTree = "<group>"; };
+		D00000000000000000000024 /* LabelPlaque.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelPlaque.swift; sourceTree = "<group>"; };
+		D00000000000000000000025 /* Alone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Alone.swift; sourceTree = "<group>"; };
+		D00000000000000000000026 /* Fit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fit.swift; sourceTree = "<group>"; };
+		D00000000000000000000027 /* Haptic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptic.swift; sourceTree = "<group>"; };
 		E8B46FED537C78E5CD8C3129 /* Eyes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Eyes.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -132,6 +146,7 @@
 			isa = PBXGroup;
 			children = (
 				C00000000000000000000006 /* MemoryKit */,
+				C00000000000000000000007 /* Kit */,
 				C00000000000000000000002 /* Shared */,
 				C00000000000000000000003 /* Bhullar */,
 				C00000000000000000000004 /* BhullarWidget */,
@@ -193,6 +208,21 @@
 			);
 			name = MemoryKit;
 			path = ../MemoryKit;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000007 /* Kit */ = {
+			isa = PBXGroup;
+			children = (
+				D00000000000000000000021 /* Theme.swift */,
+				D00000000000000000000022 /* Feed.swift */,
+				D00000000000000000000023 /* PaintedGround.swift */,
+				D00000000000000000000024 /* LabelPlaque.swift */,
+				D00000000000000000000025 /* Alone.swift */,
+				D00000000000000000000026 /* Fit.swift */,
+				D00000000000000000000027 /* Haptic.swift */,
+			);
+			name = Kit;
+			path = ../Kit;
 			sourceTree = "<group>";
 		};
 		E55416EC8B650FE5013C1123 /* BhullarWalk */ = {
@@ -342,6 +372,13 @@
 				B00000000000000000000025 /* MemoryViews.swift in Sources */,
 				B00000000000000000000026 /* PlaceNames.swift in Sources */,
 				B00000000000000000000029 /* MailComposer.swift in Sources */,
+				B00000000000000000000031 /* Theme.swift in Sources */,
+				B00000000000000000000032 /* Feed.swift in Sources */,
+				B00000000000000000000033 /* PaintedGround.swift in Sources */,
+				B00000000000000000000034 /* LabelPlaque.swift in Sources */,
+				B00000000000000000000035 /* Alone.swift in Sources */,
+				B00000000000000000000036 /* Fit.swift in Sources */,
+				B00000000000000000000037 /* Haptic.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -527,6 +564,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Only when you choose to take a photo for a memory. The photo stays with the memory, on this device and in your private iCloud if sync is on.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Only when you hold a painting to save it. The picture is added to your Photos. The app never reads your library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -559,6 +597,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Only when you choose to take a photo for a memory. The photo stays with the memory, on this device and in your private iCloud if sync is on.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Only when you hold a painting to save it. The picture is added to your Photos. The app never reads your library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
