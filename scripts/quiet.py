@@ -8,11 +8,17 @@ before anything is filed to the loop:
   anywhere      a private address, the house's port, a tailnet name, an
                 em or en dash
   public lanes  (Randhawa/, RandhawaWidget/, Bhullar/, MemoryKit/, Shared/,
-                Maproom/) a house door path or CHINTAN_HOUSE; networking,
-                HealthKit, CoreMotion, NetworkExtension, MetricKit or
-                arbitrary loads; a launch-argument switch; a permission,
-                background mode or entitlement key the previous commit
-                did not have (those wait for the maintainer, LOOP.md)
+                Maproom/, Kit/) a house door path or CHINTAN_HOUSE;
+                networking, HealthKit, CoreMotion, NetworkExtension,
+                MetricKit or arbitrary loads; a launch-argument switch; a
+                permission, background mode or entitlement key the previous
+                commit did not have (those wait for the maintainer, LOOP.md)
+  the feed      (REDRAW.md, 2026-12-27) Kit/Feed.swift alone may hold
+                URLSession and URLRequest, to read the day's art. Even
+                there, and in every public lane: no method but GET, no
+                body, no upload, no query item, no shared session or
+                cookie store, no host but the one, no plain http. The
+                feed's own path (/feed/v1/) is not a house door.
 
 What it cannot know, the maintainer's own life, is a private word list the
 house keeps and passes with --words; the list is never in this repository.
@@ -33,7 +39,10 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PUBLIC = ("Randhawa/", "RandhawaWidget/", "Bhullar/", "MemoryKit/", "Shared/", "Maproom/")
+PUBLIC = ("Randhawa/", "RandhawaWidget/", "Bhullar/", "MemoryKit/", "Shared/", "Maproom/", "Kit/")
+# The one file that may read the network, and the one host it may name.
+FEED = "Kit/Feed.swift"
+FEED_HOST = "prabhchintan.com"
 TEXT = (".swift", ".md", ".py", ".sh", ".yml", ".yaml", ".plist", ".entitlements",
         ".json", ".txt", ".html", ".css", ".js", ".pbxproj", ".xcscheme", ".strings")
 SKIP_DIRS = {".git", "DerivedData", "build", ".build", "__pycache__", "xcuserdata"}
@@ -47,13 +56,21 @@ ANYWHERE = [
 ]
 
 PUBLIC_ONLY = [
-    (re.compile(r"/v1/"), "a house door path in a public lane"),
+    (re.compile(r"(?<!/feed)/v1/"), "a house door path in a public lane"),
     (re.compile(r"CHINTAN_HOUSE"), "the house's address variable in a public lane"),
     (re.compile(r"\bimport\s+(HealthKit|CoreMotion|NetworkExtension|MetricKit|Network)\b"), "a sense the public apps never use"),
-    (re.compile(r"\bURLSession\b|\bURLRequest\b|\bNWConnection\b"), "networking in a public lane"),
+    (re.compile(r"\bNWConnection\b|\bWKWebView\b|\bSFSafariViewController\b|\bAsyncImage\b|contentsOf:\s*URL\(string"), "networking in a public lane"),
+    (re.compile(r"httpBody|uploadTask|\.upload\(|URLQueryItem|queryItems|URLSession\.shared|HTTPCookieStorage\.shared|URLCache\.shared|"
+                r"\"(POST|PUT|PATCH|DELETE)\"|webSocketTask|streamTask"), "more than a plain GET in a public lane"),
     (re.compile(r"NSAllowsArbitraryLoads"), "arbitrary loads in a public lane"),
     (re.compile(r"CommandLine\.arguments|processInfo\.arguments"), "a launch-argument switch in a public lane"),
 ]
+
+# Networking itself: refused in every public file but the feed.
+WIRE = re.compile(r"\bURLSession\b|\bURLRequest\b")
+# In the feed, every quoted host must be the one host, and the method GET.
+FEED_HOSTS = re.compile(r"\"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})[/\"]")
+FEED_METHOD = re.compile(r"httpMethod\s*=\s*\"(\w+)\"")
 
 # Keys in a public plist or entitlements file that wait for the maintainer.
 WATCHED_KEY = re.compile(r"<key>(NS\w*UsageDescription|UIBackgroundModes|NSAppTransportSecurity|"
@@ -106,6 +123,17 @@ def check(path, words):
         for rx, why in rules:
             if rx.search(line):
                 hits.append((path, n, why))
+        if public and path.endswith(".swift") and '"http://' in line:
+            hits.append((path, n, "plain http in a public lane"))
+        if public and path != FEED and WIRE.search(line):
+            hits.append((path, n, "networking outside the feed"))
+        if path == FEED:
+            for host in FEED_HOSTS.findall(line):
+                if host != FEED_HOST and not host.endswith((".json", ".jpg")):
+                    hits.append((path, n, "a host the feed may not name"))
+            for method in FEED_METHOD.findall(line):
+                if method != "GET":
+                    hits.append((path, n, "a method the feed may not use"))
         for w in words:
             if w.search(line):
                 hits.append((path, n, "a word from the house's list"))
