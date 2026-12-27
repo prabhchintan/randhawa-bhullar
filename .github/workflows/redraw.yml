@@ -1,0 +1,118 @@
+# The redraw (REDRAW.md on the branch `redraw`): compile, sign and upload one
+# TestFlight build of a public app from that branch, for the maintainer's own
+# eye. Never a submission: nothing here touches a version's review state.
+#
+# By hand only, on a GitHub-hosted Mac (billed at ten times a Linux minute,
+# so sparingly). The version is set on the command line so the branch's own
+# numbers, which mirror main's, never collide with a build in review.
+name: redraw
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "the branch to build"
+        default: redraw
+        type: string
+      app:
+        description: "the app"
+        default: Bhullar
+        type: choice
+        options: [Bhullar, Randhawa]
+      version:
+        description: "the marketing version for this build"
+        default: "3.0"
+        type: string
+      build:
+        description: "the build number"
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: redraw-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Xcode
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version | head -1
+
+      - name: The quiet check
+        run: python3 scripts/quiet.py
+
+      - name: The key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+          echo "ASC_KEY_ID=$ASC_KEY_ID" >> "$GITHUB_ENV"
+          echo "ASC_ISSUER_ID=$ASC_ISSUER_ID" >> "$GITHUB_ENV"
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          APP="${{ inputs.app }}"
+          if [ "$APP" = "Bhullar" ]; then PROJECT=Bhullar/Bhullar.xcodeproj; else PROJECT=Randhawa.xcodeproj; fi
+          echo "$APP ${{ inputs.version }} (${{ inputs.build }}) from ${{ inputs.ref }}"
+          xcodebuild -project "$PROJECT" -scheme "$APP" \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            MARKETING_VERSION="${{ inputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ inputs.build }}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive > "$RUNNER_TEMP/archive.log" 2>&1 \
+            || { echo "archive failed; the lines around each error:"; grep -E -i -B3 -A8 "error|failed" "$RUNNER_TEMP/archive.log" | tail -80; echo "---- the last lines:"; tail -60 "$RUNNER_TEMP/archive.log"; exit 1; }
+          grep -E "warning:|\*\* ARCHIVE|BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/archive.log" | tail -20
+
+      - name: Upload to TestFlight
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/exportOptions.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>7FWNAT83XU</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/exportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/export.log" | grep -E "error:|Upload succeeded|EXPORT (SUCCEEDED|FAILED)"
+          grep -q "Upload succeeded" "$RUNNER_TEMP/export.log"
+          echo "uploaded ${{ inputs.app }} ${{ inputs.version }} (${{ inputs.build }}); Apple processes it in five to thirty minutes"
+
+      - name: Sweep the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" "$RUNNER_TEMP/export" "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP/archive.log" "$RUNNER_TEMP/export.log"
