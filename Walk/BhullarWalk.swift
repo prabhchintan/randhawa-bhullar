@@ -2,7 +2,8 @@ import XCTest
 
 // Bhullar's walk: a memory written through the plus and opened, the five
 // scales by swiping, today's gold dot opened at the day scale, and the list
-// of memories. Bhullar has no menu; its one other control, the envelope,
+// of memories, and with a painting on the wall its label and the painting
+// alone. Bhullar has no menu; its one other control, the envelope,
 // leaves for Mail, so the walk does not follow it.
 final class BhullarWalk: Eyes {
     func testWalk() throws {
@@ -33,6 +34,8 @@ final class BhullarWalk: Eyes {
             pause(0.6)
         }
 
+        painting()
+
         let memories = app.buttons["memories"]
         if memories.waitForExistence(timeout: 3) {
             memories.tap()
@@ -42,6 +45,32 @@ final class BhullarWalk: Eyes {
         } else {
             note("no memories button")
         }
+    }
+
+    /// The day's painting, when the phone holds one: the museum's card on a
+    /// hold of its line, then the painting alone on a tap, and back.
+    private func painting() {
+        let line = app.descendants(matching: .any).matching(identifier: "painting").firstMatch
+        guard line.waitForExistence(timeout: 2) else {
+            note("no painting on the wall")
+            return
+        }
+        line.press(forDuration: 0.8)
+        pause(1)
+        see("label")
+        let close = app.buttons["label close"]
+        guard close.waitForExistence(timeout: 2) else {
+            note("the label never rose")
+            return
+        }
+        close.tap()
+        pause(0.8)
+        line.tap()
+        pause(1.2)
+        see("alone")
+        let alone = app.descendants(matching: .any).matching(identifier: "alone").firstMatch
+        if alone.exists { alone.tap() } else { note("the painting never stood alone") }
+        pause(1)
     }
 
     /// Last year's days, when an older memory gives the grid a year to step

@@ -60,7 +60,7 @@ extension View {
     func plaque(radius: CGFloat = 14) -> some View {
         background {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Theme.plaque.opacity(0.97))
+                .fill(Theme.plaque)
         }
         .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)

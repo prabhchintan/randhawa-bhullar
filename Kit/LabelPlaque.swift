@@ -128,25 +128,45 @@ struct LabelLines: View {
     }
 }
 
-// The label held: the card on its plaque, and under a hairline three plain
-// words to press. More likes the work (a note on the phone, lit in saffron
-// once given), Save puts it in Photos with its card, Museum opens the
-// museum's own page.
+// The label held: the card on its plaque, and under a hairline plain words
+// to press. More likes the work (a note on the phone, lit in saffron once
+// given), Save puts it in Photos with its card, Museum opens the museum's
+// own page, Close folds the card.
 struct LabelPlaque: View {
     let work: Work
     let liked: Bool
     let like: () -> Void
     let save: () -> Void
+    let close: () -> Void
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        // Whole when it fits the room; at the largest text it scrolls
+        // inside its own plaque, never off the screen.
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }
+        }
+        .plaque()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("label plaque")
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             LabelLines(work: work)
             Hairline(strength: 0.35)
                 .padding(.top, 4)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 0) { words }
-                VStack(alignment: .leading, spacing: 0) { words }
+                HStack(spacing: 0) {
+                    words
+                    Spacer(minLength: 8)
+                    closing
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    words
+                    closing
+                }
             }
             .padding(.top, -6)
             .padding(.bottom, -8)
@@ -154,9 +174,6 @@ struct LabelPlaque: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .plaque()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("label plaque")
     }
 
     @ViewBuilder private var words: some View {
@@ -171,6 +188,13 @@ struct LabelPlaque: View {
                 .accessibilityLabel("The museum's page")
                 .accessibilityIdentifier("label museum")
         }
+    }
+
+    private var closing: some View {
+        word("Close", run: close)
+            .padding(.trailing, -22)
+            .accessibilityLabel("Close the label")
+            .accessibilityIdentifier("label close")
     }
 
     private func word(_ name: String, lit: Bool = false, run: @escaping () -> Void) -> some View {

@@ -12,6 +12,9 @@ struct PaintedGround: View {
     // How much of the ground colour lies over the picture, 0 to 1, so words
     // and dots read on any work. Bone by day, lamp black at night.
     var veil: Double = 0
+    // How much more of the ground gathers toward the foot, where a screen
+    // letters its small words. A shade for reading, not a decoration.
+    var foot: Double = 0
     // False lets a frame of another shape crop the work to fill it.
     var whole = true
     // A closer look: the pinch's scale, from where the fingers began.
@@ -30,12 +33,19 @@ struct PaintedGround: View {
                 if image != nil, veil > 0 {
                     Theme.ground.opacity(veil)
                 }
+                if image != nil, foot > 0 {
+                    LinearGradient(colors: [Theme.ground.opacity(0), Theme.ground.opacity(foot)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: frame.size.height * 0.42)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
             }
             .frame(width: frame.size.width, height: frame.size.height)
             .clipped()
         }
         .animation(.easeInOut(duration: 0.6), value: image)
         .animation(.easeInOut(duration: 0.3), value: veil)
+        .animation(.easeInOut(duration: 0.3), value: foot)
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }

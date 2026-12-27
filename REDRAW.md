@@ -54,6 +54,19 @@ backup, shows the kept copy on the first frame, and fetches at most once a
 day. A like is a note on the phone and steers which of the day's works
 leads. It never leaves the phone.
 
+As built (2026-12-27, `Kit/Feed.swift`): once a day the app reads the two
+lists, then brings down the day's whole set and the lead of each of the
+next seven days, so a week without the wire still opens on a painting. It
+keeps the lead of each of the last ninety days, every liked work, and
+nothing else. A day opened shows its painting only from the kept copy: no
+picture is ever fetched because of what a person tapped. A failed day
+tries again at most four times, a quarter hour apart. No redirect is
+followed, Low Data Mode is honoured (nothing is fetched while it is on),
+and every phone sends the same two plain headers in place of its languages
+and build. The walk sees art before the feed is deployed through
+`scripts/seed-feed.sh`, which lays a copy of the feed into a simulator's
+kept folder from outside the app.
+
 ## The shared kit
 
 One folder, `Kit/`, compiled into both apps by file reference, written

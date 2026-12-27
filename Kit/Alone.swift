@@ -12,6 +12,7 @@ struct Wall<Content: View>: View {
     @Binding var alone: Bool
     // The veil over the picture while the screen's own things stand on it.
     var veil: Double = 0
+    var foot: Double = 0
     // The screen's own things. They are handed the wall's save, so a label
     // can ask for it and the answer is said in the one place.
     @ViewBuilder var content: (_ save: @escaping () -> Void) -> Content
@@ -40,7 +41,7 @@ struct Wall<Content: View>: View {
             .overlay { if standsAlone { looking } }
             .overlay { footLine }
             .background {
-                PaintedGround(image: feed.image, veil: standsAlone ? 0 : veil,
+                PaintedGround(image: feed.image, veil: standsAlone ? 0 : veil, foot: standsAlone ? 0 : foot,
                               zoom: standsAlone ? pinch.zoom : 1, anchor: pinch.anchor)
             }
             .persistentSystemOverlays(standsAlone ? .hidden : .automatic)

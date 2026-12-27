@@ -51,7 +51,7 @@ struct ContentView: View {
 
     /// How much of the ground lies over the painting so the dots and the
     /// words read on any work: bone by day, lamp black at night.
-    private var veil: Double { scheme == .dark ? 0.66 : 0.62 }
+    private var veil: Double { scheme == .dark ? 0.66 : 0.56 }
 
     private var scale: TimeScale { TimeScale(rawValue: scaleRaw) ?? .days }
 
@@ -86,7 +86,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        Wall(feed: feed, alone: $alone, veil: veil) { save in
+        Wall(feed: feed, alone: $alone, veil: veil, foot: 0.6) { save in
             face(save: save)
         }
         .tint(Theme.gilt)
@@ -274,18 +274,6 @@ struct ContentView: View {
         // the button.
         .padding(.top, 64)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Under the legend the ground gathers a little, so its small words
-        // read on any work. A shade for reading, not a decoration.
-        .background(alignment: .bottom) {
-            if hasArt {
-                LinearGradient(colors: [Theme.ground.opacity(0), Theme.ground.opacity(0.6)],
-                               startPoint: .top, endPoint: .bottom)
-                    .containerRelativeFrame(.vertical) { height, _ in height * 0.42 }
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .opacity(labelOpen ? 0.35 : 1)
         .contentShape(Rectangle())
         // Swiping is the zoom now, which leaves the tap free to mean "open
@@ -346,9 +334,11 @@ struct ContentView: View {
                         work: work,
                         liked: feed.liked(work),
                         like: { Haptic.tick(); feed.like(work) },
-                        save: { foldLabel(); save() }
+                        save: { foldLabel(); save() },
+                        close: { foldLabel() }
                     )
                     .padding(.horizontal, 16)
+                    .padding(.top, 8)
                     .padding(.bottom, 12)
                     .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
                     .accessibilityAction(.escape) { foldLabel() }
@@ -372,9 +362,12 @@ struct ContentView: View {
             ViewThatFits(in: .horizontal) {
                 paintingText(work.brief).fixedSize()
                 paintingText(work.shortTitle).fixedSize()
-                paintingText(work.shortTitle).lineLimit(2)
+                paintingText(work.shortTitle).fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.center)
+            // It grows with the words as far as the first accessibility
+            // size, so the grid above keeps its room.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // A finger's worth of target, and clear of the plus.
             .padding(.vertical, 12)
             .padding(.horizontal, 30)
@@ -550,6 +543,20 @@ private struct DotDetailSheet: View {
     /// ahead keeps its painting for the day itself.
     @State private var work: Work?
     @State private var picture: UIImage?
+    /// A slice of the year that has its painting opens tall, the work seen
+    /// above the plaque; an hour or a minute opens at half, as it did.
+    @State private var detent: PresentationDetent
+
+    init(dot: OpenedDot, store: MemoryStore, moments: [Moment]) {
+        self.dot = dot
+        self.store = store
+        self.moments = moments
+        var tall = false
+        if !dot.isFuture, dot.scale != .hours, dot.scale != .minutes, let start = dot.interval?.start {
+            tall = Feed.shared.lead(on: start) != nil
+        }
+        _detent = State(initialValue: tall ? .large : .medium)
+    }
 
     var body: some View {
         NavigationStack {
@@ -602,7 +609,7 @@ private struct DotDetailSheet: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(Theme.gilt)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
         .presentationBackground(Theme.ground)
         .onAppear(perform: load)
         .task(id: feed.kept) { await hang() }

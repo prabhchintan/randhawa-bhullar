@@ -395,6 +395,12 @@ final class Feed: ObservableObject {
                   let data = await Wire.get(owed.file, most: 8_000_000),
                   Kept.isPicture(data) else { continue }
             try? data.write(to: Kept.file(id), options: .atomic)
+            // The lead comes down first and is hung at once; the rest of
+            // the day's works follow behind it.
+            if work == nil {
+                shelf = daySet(day)
+                if let first = chosen(in: shelf) { await show(first, animated: true) }
+            }
         }
         prune()
         kept += 1
