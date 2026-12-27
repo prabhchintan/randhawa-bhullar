@@ -828,6 +828,46 @@ F. Settings and the edges. The health dot; settings one tap away; a
    build number and the day it was made (`see.sh OUT settings@foot`). Left
    of F: notifications and Siri, on his word only.
    The widget came on his word and is its own chunk, Q.
+   Notifications, his yes of 2026-12-27: the app side built (Push.swift).
+   Two kinds and no other, nothing made on the phone, no Time Sensitive, no
+   Live Activity, one line in Settings. Left: the house's sender and its
+   token door, then a real push seen on his phone. After that, Siri, on his
+   word only.
+   THE CONTRACT the house sends by, exactly as the app reads it:
+   - The token: `POST /v1/push/token {"token": hex, "env": "production" or
+     "sandbox", "build": N}`, N a number (the UTC minute of the build).
+     Answer any 2xx once kept. Told when the token, the build or the house's
+     address is new, and again at each opening until a 2xx; a 404 or 405 is
+     silent. Any other 4xx is not kept as heard either. A TestFlight build
+     says production: send to api.push.apple.com; sandbox is
+     api.sandbox.push.apple.com. Apple's 410 means the token is dead: drop it.
+   - Headers on both kinds: `apns-topic: Prabhchintan.Chintan`,
+     `apns-push-type: alert`, `apns-priority: 10`. `apns-collapse-id` (64
+     bytes at most) lets a second word on one thing replace the first.
+     No `interruption-level`, no `content-available`, no `mutable-content`.
+   - LETTER: `{"aps": {"alert": {"title": "...", "body": "..."}, "sound":
+     "default", "badge": 1, "category": "LETTER"}, "issue": 66}`. `issue` is
+     the letter's number. A tap opens that issue: from the phone when it holds
+     it, else asked of `/v1/letter`, so send only once that door serves it.
+   - BOARD: `{"aps": {"alert": {...}, "sound": "default", "badge": 1,
+     "category": "BOARD"}, "row": "Return the library books, due back today
+     📅 2026-12-27"}` (one line, wrapped only here). `row` is the row's id,
+     and the id is the line itself: byte for byte what `/v1/board` prints
+     after `- [ ] `, date mark and all, since that is what `/v1/done` takes.
+     A tap opens the thing on its own small sheet; Done, there or on the
+     notice, sends `POST /v1/done {"text": row}`. Unheard,
+     or a 404, it waits on the phone up to two days and is sent again, so a
+     second done of one line should answer 2xx; any other 4xx lets it go.
+   - `issue` and `row` stand beside `aps`, never inside it. A payload with
+     another category, or without its key, is not shown while the app is
+     open and leads nowhere when tapped. The title and body are shown as sent.
+   - `badge` is optional and is the whole count, not one more: one for an
+     unopened letter, plus one when anything is past its day. The app sets
+     the same sum each time it has read Home, and when a letter is opened or
+     a thing is done.
+   - Wanted on `GET /v1/home`: `"date": "YYYY-MM-DD"` on the today row of
+     kind "due", the day it falls. Without it the app calls the row past due
+     only when its `sub` begins with "since".
 O. The Mac wall (Prab, 2026-09-27 08:48, the study line, verbatim: "loving
    the app, by the way can we do a mac OS version so i can have the app as a
    full screen thing that always displays art, to dos and emails (for this we
@@ -1266,6 +1306,42 @@ Q. The widget (Prab, 2026-09-27 19:26, verbatim: "i like this so much that
   letter the caption under the tile, not inside it.
 
 ## The ledger (newest first)
+
+- 2026-12-27 · notifications, the app side (the house's steer, his yes of the
+  day; chunk F). ed7b091 and the commit carrying this line. The first time he
+  comes home from a letter the phone asks, once, whether chintan may notify
+  him; never on a first frame. After that two kinds only: a letter's notice
+  opens the issue it names, coming down under a line that says it is on its
+  way when the phone lacks it; a thing's notice opens that thing on a small
+  sheet of the letter's paper, when it falls, its reasons, Done and Not yet,
+  and says so when it is no longer on the board. Done is on the notice too
+  and never opens the app; one the house did not hear waits on the phone. The
+  icon's badge counts an unopened letter and a thing past its day. Settings
+  has one line, On or Off, and the way to change it. The Board page left the
+  phone on 12-25, so the sheet is the row's own place; the TODAY row on Home
+  still opens nothing.
+  Seen: thing, thing@late, thing@gone, settings, light and dark, and
+  thing@late+large; the walk sends real payloads with simctl push and takes
+  both kinds, the ask, the badge and Done with the app away, every check
+  PASS on the last three runs. One run before them failed: a tapped notice
+  brought the app forward and the letter's masthead never stood. Mended in
+  the letter's arrival (one overtaken by another issue now moves nothing and
+  marks nothing read); that cause was read from the code, not caught in a
+  picture, so a FAIL there again is the first thing to look at.
+  The simulator was given a token by Apple and told it once, as
+  sandbox. The audit's findings on the new sheet are the two families it
+  already gives every screen (type "partially unsupported", though the large
+  plate grows; Home's words behind the sheet).
+  Not proven here: cloud signing with the new entitlement (aps-environment,
+  development in Debug, production in Release). This run built Debug
+  only and could not archive, so the ship's own signing is the first word on
+  it; Xcode has to add Push Notifications to the app's identifier by itself,
+  and if the archive stops there, that box is ticked once by hand at
+  developer.apple.com. Nor a push from Apple's own servers, a true
+  lock screen, or a Done that wakes an app the system had ended.
+  Doors needed: `POST /v1/push/token` and the sender, the whole contract
+  under F; and `date` on the today row of `/v1/home`.
+  Funnel: nothing
 
 - 2026-11-29 · the widget follows the typed address (the house's steer, one
   fix only). 737b882: the address typed in Settings is saved into a
