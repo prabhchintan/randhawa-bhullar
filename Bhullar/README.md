@@ -101,7 +101,7 @@ by test, so the day scales do their own midnight-to-midnight arithmetic.
    there are three, so several scales can sit on the Home Screen at once.
 
 Deployment target is **iOS 17.0**. Bundle IDs `Prabhchintan.Bhullar` /
-`Prabhchintan.Bhullar.BhullarWidget`, team preset, version **2.2 (build 7)**.
+`Prabhchintan.Bhullar.BhullarWidget`, team preset, version **2.8 (build 13)**.
 
 ## CloudKit: one manual step before release
 

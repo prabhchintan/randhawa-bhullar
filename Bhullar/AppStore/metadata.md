@@ -1,7 +1,7 @@
-# Bhullar, App Store listing (v2.7)
+# Bhullar, App Store listing (v2.8)
 
 `scripts/asc.py release` reads the Promotional text, Keywords, Description and
-App Review notes sections of this file; What's New comes from `whatsnew-2.7.md`.
+App Review notes sections of this file; What's New comes from `whatsnew-2.8.md`.
 
 ---
 
@@ -48,7 +48,7 @@ Deliberately minimal:
 
 Glance, take it in, get on with your day.
 
-## What's New (from AppStore/whatsnew-2.7.md)
+## What's New (from AppStore/whatsnew-2.8.md)
 
 ## App Review notes (Review Information → Notes)
 Bhullar is the time-keeping sibling of our app Randhawa (Apple App ID
@@ -71,6 +71,13 @@ share, and turns their coordinates into place names with CLGeocoder, the same
 Apple lookup both apps have always used to name a memory's place. Randhawa
 3.2, submitted alongside this, is where those moments are gathered and where
 all location permission lives.
+
+NEW IN 2.8: a date fix. From 1 January, stepping the month, week or day grid
+back a year in 2.7 shows the finished year as almost empty, and tapping most
+of its dots says "Not yet". In 2.8 a finished year is drawn full and every
+dot in it opens. Week dots also match the calendar where weeks follow ISO.
+To see it: with a memory dated in an earlier year, use the arrows under the
+day grid. No new data, no new permission, no privacy label change.
 
 NEW IN 2.7: the app reads whole at the largest accessibility text sizes and
 with VoiceOver (layout and accessibility labels only), the configurable
@@ -134,12 +141,9 @@ No new permission, no change to the privacy label.
 
 ---
 
-## Pre-submit checklist (v2.7)
-- [x] CloudKit: no schema change in 2.7 (layout, labels, the widget reading
-      the memories file it already read, and a year offset held in memory)
+## Pre-submit checklist (v2.8)
+- [x] CloudKit: no schema change in 2.8 (date arithmetic and drawing only)
 - [x] No public promise changed: no new permission, App Privacy stays Data
       Not Collected, store copy unchanged beyond What's New
-- [x] Screenshots unchanged: at standard text size the screens look as in 2.6
-- [x] Build 2.7 (12) archived and uploaded to App Store Connect
-- [x] `scripts/asc.py release ... --submit` run for Bhullar alone; Randhawa
-      3.6 stays as is (chintan, 2026-10-14)
+- [x] Screenshots unchanged: the current year draws as in 2.7
+- [x] The turn checked: `scripts/yearturn.swift`, 31 December into 1 January
