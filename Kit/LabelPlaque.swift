@@ -146,6 +146,7 @@ struct LabelPlaque: View {
         ViewThatFits(in: .vertical) {
             card
             ScrollView { card }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .plaque()
         .accessibilityElement(children: .contain)
