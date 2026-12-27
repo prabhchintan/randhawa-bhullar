@@ -58,6 +58,13 @@ enum Eyes {
         guard let i = args.firstIndex(of: "--open"), i + 1 < args.count else { return nil }
         return args[i + 1]
     }()
+
+    // `--row LINE` opens a thing as its notice would.
+    static let row: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "--row"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }()
 }
 
 // How words are cut to their room on Home. A line of the day is never cut
@@ -250,6 +257,8 @@ struct Shell: View {
     @StateObject private var gallery = Gallery()
     @ObservedObject private var home = HomeStore.shared
     @ObservedObject private var marks = Marks.shared
+    @ObservedObject private var push = Push.shared
+    @ObservedObject private var letter = LetterStore.shared
     @Environment(\.scenePhase) private var phase
     @State private var alone = Eyes.word == "alone" || Eyes.word?.hasPrefix("saved") == true
     // The clock goes with the wall and comes back only once the wall has.
@@ -295,6 +304,10 @@ struct Shell: View {
             .onChange(of: alone) { _, now in
                 if now { Taps.shared.begin("painting.alone", id: gallery.painting?.id) } else { Taps.shared.end("painting.alone") }
             }
+            // A notice tapped while the painting stands alone brings Home back
+            // first; a letter opened quiets its notice and the badge.
+            .onChange(of: push.asked) { _, now in if now != nil, alone { back() } }
+            .onChange(of: letter.opened) { _, now in push.opened(now) }
             // A tap on the widget (chintan://painting/ID) lands on Home, its
             // work on the wall when the phone holds it. It once opened the
             // painting alone, and he tapped straight back out.
@@ -331,6 +344,7 @@ struct Shell: View {
     // if the day's work is not already the phone's.
     private func refresh() async {
         await home.read()
+        push.count()
         await gallery.load(lead: home.body?.painting)
     }
 
@@ -555,12 +569,15 @@ struct HomeView: View {
     @EnvironmentObject private var gallery: Gallery
     @ObservedObject private var home = HomeStore.shared
     @ObservedObject private var letter = LetterStore.shared
+    @ObservedObject private var push = Push.shared
     @Environment(\.openURL) private var openURL
     @State private var lineOpen = Eyes.word == "line"
     @State private var labelOpen = Eyes.word == "label"
     @State private var showLetter = Eyes.word?.hasPrefix("letter") ?? false
     @State private var showVisitors = Eyes.word == "book" || Eyes.word == "person"
     @State private var showSettings = ProcessInfo.processInfo.arguments.contains("--settings")
+    // The thing a notice named, on its own small sheet.
+    @State private var thing: ThingView.Thing? = Eyes.row.map { .init(row: $0) }
     // How tall the legend stands, so the shade begins a little above it.
     @State private var legendHeight: CGFloat = 320
     @Environment(\.dynamicTypeSize) private var textSize
@@ -614,9 +631,18 @@ struct HomeView: View {
         .onChange(of: labelOpen) { _, now in if now { Haptic.soft() } }
         .onChange(of: lineOpen) { _, _ in Haptic.tick() }
         .onChange(of: showVisitors) { _, now in if now { Taps.shared.begin("book") } else { Taps.shared.end("book") } }
-        .fullScreenCover(isPresented: $showLetter) {
+        // Home from a letter is where the phone asks, once, whether the
+        // house may say when the next one is in.
+        .fullScreenCover(isPresented: $showLetter, onDismiss: {
+            Task {
+                try? await Task.sleep(for: .seconds(0.6))
+                if !showLetter { await push.ask() }
+            }
+        }) {
             LetterView(eyes: Eyes.word)
         }
+        .sheet(item: $thing) { ThingView(thing: $0) }
+        .onChange(of: push.asked, initial: true) { _, now in if let now { follow(now) } }
         .sheet(isPresented: $showVisitors) {
             VisitorsView(since: Eyes.word == nil ? GuestBook.looked : GuestBook.monthAgo, openBusiest: Eyes.word == "person")
                 .presentationBackground(.ultraThinMaterial)
@@ -626,6 +652,29 @@ struct HomeView: View {
             // Settings stands on the letter's paper, in the phone's own light or dark.
             SettingsView()
                 .presentationBackground(Theme.plaque)
+        }
+    }
+
+    // Where a tapped notice leads. Whatever else stands open is put away
+    // first, since one sheet will not rise while another is leaving.
+    private func follow(_ asked: Push.Asked) {
+        push.asked = nil
+        Taps.shared.source = "push"
+        if labelOpen { fold() }
+        if lineOpen { foldLine() }
+        Task { await home.read(); push.count() }
+        if case .letter(let no) = asked {
+            letter.wanted = no
+            if showLetter { return }
+        }
+        let busy = showLetter || showVisitors || showSettings || thing != nil
+        (showLetter, showVisitors, showSettings, thing) = (false, false, false, nil)
+        Task {
+            if busy { try? await Task.sleep(for: .seconds(0.8)) }
+            switch asked {
+            case .letter: showLetter = true
+            case .board(let row): thing = .init(row: row)
+            }
         }
     }
 

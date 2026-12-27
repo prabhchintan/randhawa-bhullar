@@ -62,6 +62,14 @@ struct HomeBody: Codable, Equatable {
         var url: String?
 
         var id: String { key }
+
+        // A thing past its day: the row's own date when the house sends one
+        // (GET /v1/home, a due row's `date`), else the "since" its sub begins with.
+        var late: Bool {
+            guard key == "today", kind == "due" else { return false }
+            if let date { return date < HomeStore.dayFormat.string(from: .now) }
+            return sub?.lowercased().hasPrefix("since ") ?? false
+        }
     }
 
     var date: String?
@@ -131,7 +139,7 @@ struct HomeBody: Codable, Equatable {
         etag = UserDefaults.standard.string(forKey: Self.etagKey)
     }
 
-    private static let dayFormat: DateFormatter = {
+    nonisolated static let dayFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -223,7 +231,7 @@ struct HomeBody: Codable, Equatable {
         }
         if let b, let thing = BoardItem.today(BoardParser.parse(b)).first {
             let cut = s?[thing.line] ?? thing.short
-            rows.append(.init(key: "today", label: "TODAY", title: cut.title, sub: thing.since ?? cut.hour, kind: "due"))
+            rows.append(.init(key: "today", label: "TODAY", title: cut.title, sub: thing.since ?? cut.hour, date: thing.date, kind: "due"))
         }
         let line = MirrorStore.shared.mirror?.line.map {
             HomeBody.Line(kicker: $0.kicker.uppercased(), text: $0.text, kind: $0.kind, more: $0.more, id: $0.id)

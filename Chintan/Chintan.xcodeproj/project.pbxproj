@@ -20,6 +20,7 @@
 		CA00000000000000000000A1 /* Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000A1 /* Health.swift */; };
 		CA00000000000000000000A2 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000A2 /* Motion.swift */; };
 		CA00000000000000000000A3 /* Wakes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000A3 /* Wakes.swift */; };
+		CA00000000000000000000F1 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000F1 /* Push.swift */; };
 		CA00000000000000000000D2 /* Mirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000D2 /* Mirror.swift */; };
 		CA00000000000000000000D3 /* Letter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000D3 /* Letter.swift */; };
 		CA00000000000000000000D4 /* Marks.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000D4 /* Marks.swift */; };
@@ -87,6 +88,7 @@
 		CA10000000000000000000A1 /* Health.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Health.swift; sourceTree = "<group>"; };
 		CA10000000000000000000A2 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		CA10000000000000000000A3 /* Wakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wakes.swift; sourceTree = "<group>"; };
+		CA10000000000000000000F1 /* Push.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Push.swift; sourceTree = "<group>"; };
 		CA10000000000000000000D2 /* Mirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mirror.swift; sourceTree = "<group>"; };
 		CA10000000000000000000D3 /* Letter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Letter.swift; sourceTree = "<group>"; };
 		CA10000000000000000000D4 /* Marks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marks.swift; sourceTree = "<group>"; };
@@ -154,6 +156,7 @@
 				CA10000000000000000000A1 /* Health.swift */,
 				CA10000000000000000000A2 /* Motion.swift */,
 				CA10000000000000000000A3 /* Wakes.swift */,
+				CA10000000000000000000F1 /* Push.swift */,
 				CA10000000000000000000D2 /* Mirror.swift */,
 				CA10000000000000000000D3 /* Letter.swift */,
 				CA10000000000000000000D4 /* Marks.swift */,
@@ -340,6 +343,7 @@
 				CA00000000000000000000A1 /* Health.swift in Sources */,
 				CA00000000000000000000A2 /* Motion.swift in Sources */,
 				CA00000000000000000000A3 /* Wakes.swift in Sources */,
+				CA00000000000000000000F1 /* Push.swift in Sources */,
 				CA00000000000000000000D2 /* Mirror.swift in Sources */,
 				CA00000000000000000000D3 /* Letter.swift in Sources */,
 				CA00000000000000000000D4 /* Marks.swift in Sources */,
@@ -517,6 +521,7 @@
 		CA6000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Chintan/Chintan.entitlements;
@@ -546,6 +551,7 @@
 		CA6000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Chintan/Chintan.entitlements;

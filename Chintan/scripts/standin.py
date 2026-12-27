@@ -24,7 +24,7 @@ launches without a restart:
                             of the week before, the newest on the day
                             home-empty.json names ("Nobody new since Monday")
     GET /v1/visitors/ID     one person, with invented visits
-    GET /v1/board           four invented things (the older doors' Home)
+    GET /v1/board           five invented things (the older doors' Home)
     GET /v1/wall/next       the widget's next work: the shelf's lead, whatever
                             the frame (the phone's cut, not the house's own
                             cut for a widget's shape)
@@ -130,6 +130,7 @@ def board():
     on = lambda n: (day + datetime.timedelta(days=n)).isoformat()
     things = [
         f"- [ ] Return the library books, due back today \U0001F4C5 {on(0)}",
+        f"- [ ] Pay the water bill (a late fee after Friday; the account number is on the last letter) \U0001F4C5 {on(-2)}",
         f"- [ ] Water the ferns \U0001F4C5 {on(0)}",
         f"- [ ] Post the birthday card, so it lands by the weekend \U0001F4C5 {on(1)}",
         f"- [ ] Sharpen the kitchen knives \U0001F4C5 {on(9)}",

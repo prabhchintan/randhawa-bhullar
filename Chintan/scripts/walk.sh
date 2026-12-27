@@ -5,7 +5,8 @@
 # with the house away; the letter read, marked, closed and found again where
 # it was left; the letter before; the visitors and one person; the line's
 # plaque; the label's card, a painting kept, Settings; the painting alone and
-# back; the TODAY row. Leaves, under OUTDIR: shots/ (a picture at each
+# back; the TODAY row; the two notices, LETTER and BOARD, sent by simctl
+# push, tapped, and marked done with the app away. Leaves, under OUTDIR: shots/ (a picture at each
 # step), results.tsv (each thing checked, PASS or FAIL, and what was seen)
 # and audit.tsv (Apple's accessibility audit on Home, the letter, the book
 # and Settings, light then dark). Prints the results; exits 1 when the build
@@ -63,6 +64,18 @@ finish() {
 }
 trap finish EXIT
 sleep 1
+
+# Apple's push as the simulator takes it: the walk leaves a payload beside
+# the log, and it is handed to the simulator as if the house had sent it.
+(
+  while kill -0 "$STANDIN" 2>/dev/null; do
+    if [ -f "$HEARD.push" ]; then
+      mv "$HEARD.push" "$HEARD.pushed"
+      xcrun simctl push "$UDID" "$APPID" "$HEARD.pushed" >> "$OUT/push.log" 2>&1 || true
+    fi
+    sleep 0.5
+  done
+) &
 
 # Yesterday's letter read once, then today's, so the phone holds two issues
 # and the walk can turn to the one before.

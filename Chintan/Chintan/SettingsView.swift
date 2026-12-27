@@ -69,6 +69,9 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("answer")
                         }
                     }
+                    #if !targetEnvironment(macCatalyst)
+                    NoticesSection()
+                    #endif
                     // What the phone tells the house, gathered: each sense its own
                     // room, each asked for there and each his to stop. The Mac has none.
                     #if !targetEnvironment(macCatalyst)

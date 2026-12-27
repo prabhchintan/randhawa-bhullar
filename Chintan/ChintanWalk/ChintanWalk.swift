@@ -7,7 +7,9 @@ import XCTest
 // Keep, closed and found again where it was left; the letter before; the
 // visitors and one person; the line's plaque and a mark on it; the label's
 // card, the painting kept, Settings and Done; the painting alone and back;
-// the widget's link; the TODAY row, one that opens nothing and one that opens its page.
+// the widget's link; the TODAY row, one that opens nothing and one that opens its page;
+// the notices: asked for once on the way home from a letter, a LETTER and a
+// BOARD tapped, Done without the app opening, the badge.
 // Every check is a line in results.tsv (PASS or FAIL, its name, what was
 // seen) and a picture is taken at each step.
 //
@@ -226,13 +228,133 @@ final class ChintanWalk: XCTestCase {
         app.activate()
         check("today: Home is there on the way back", el("line").waitForExistence(timeout: 10), "")
         steer("home", "typical")
+        notices()
+    }
+
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    // The notices, against the simulator's own push (walk.sh hands each
+    // payload to simctl). Asked for on the way home from a letter, never on
+    // the first frame; each kind tapped; Done with the app away; the badge.
+    private func notices() {
+        let allow = springboard.alerts.buttons["Allow"]
+        open(at: house, more: ["--push", "-letter.opened", "64"])
+        _ = el("line").waitForExistence(timeout: 20)
+        pause(4)
+        check("notices: not asked on the first frame", !allow.exists, "")
+        el("letter").tap()
+        _ = el("letter close").waitForExistence(timeout: 8)
+        pause(1)
+        el("letter close").tap()
+        check("notices: asked on the way home from a letter", allow.waitForExistence(timeout: 6), "")
+        shot("notices-asked")
+        if allow.exists { allow.tap() }
+
+        // The simulator's own token from Apple, told once and not again.
+        let hex = "\"token\":\"[0-9a-f]{64,}\""
+        check("notices: the phone's token reaches the house",
+              wait(20) { self.told("POST /v1/push/token").first?.range(of: hex, options: .regularExpression) != nil },
+              told("POST /v1/push/token").first ?? "")
+        open(at: house, more: ["--push", "-letter.opened", "64"])
+        _ = el("letter").waitForExistence(timeout: 20)
+        pause(4)
+        check("notices: the same token is told once", told("POST /v1/push/token").count == 1, "\(told("POST /v1/push/token").count)")
+
+        // The badge: an unread letter is one; opened, none.
+        XCUIDevice.shared.press(.home)
+        pause(2)
+        check("notices: an unread letter is on the badge", badge.contains("1"), badge)
+        shot("notices-badge")
+
+        // LETTER, tapped, opens the issue it names, not merely the newest.
+        push("LETTER", title: "The letter before", body: "Read again: the clockmaker.", extra: "\"issue\": 64")
+        check("notices: a letter's notice opens the issue named", tapNotice("The letter before")
+              && wait { self.masthead.contains("No. 64") }, masthead + (el("letter close").exists ? "" : " (no letter open)"))
+        shot("notices-letter")
+        // An issue the phone does not hold yet comes down, the letter open already.
+        steer("issue", "66")
+        push("LETTER", title: "No. 66 is in", body: "The long things and the wide net.", extra: "\"issue\": 66")
+        check("notices: a new issue comes down under the open letter", tapNotice("No. 66 is in")
+              && wait { self.masthead.contains("No. 66") }, masthead + (el("letter close").exists ? "" : " (no letter open)"))
+        shot("notices-letter-new")
+        XCUIDevice.shared.press(.home)
+        pause(2)
+        check("notices: the letter opened, the badge is gone", !badge.contains("1"), badge)
+
+        // BOARD, tapped over the open letter, opens the thing it names.
+        let day = Date.now.formatted(.iso8601.year().month().day())
+        let books = "Return the library books, due back today \u{1F4C5} " + day
+        push("BOARD", title: "Library books", body: "Due back today.", extra: "\"row\": \"\(books)\"")
+        check("notices: a thing's notice opens the thing", tapNotice("Library books")
+              && el("thing").waitForExistence(timeout: 8) && waitHittable(el("thing done")), el("thing").exists ? el("thing").label : "no sheet")
+        pause(1)
+        shot("notices-thing")
+        if el("thing done").exists { el("thing done").tap() }
+        check("notices: Done on its sheet reaches the house and closes it",
+              wait { self.told("POST /v1/done").contains { $0.contains("library books") } } && waitHittable(el("letter")), "")
+
+        // Done on the notice itself, the app never coming forward.
+        XCUIDevice.shared.press(.home)
+        pause(2)
+        push("BOARD", title: "The ferns", body: "Water them today.", extra: "\"row\": \"Water the ferns \u{1F4C5} \(day)\"")
+        let notice = banner("The ferns")
+        if notice.waitForExistence(timeout: 15) { notice.press(forDuration: 1.4) }
+        let act = springboard.buttons["Done"]
+        check("notices: the thing's notice carries Done", act.waitForExistence(timeout: 6), "")
+        shot("notices-done")
+        if act.exists { act.tap() }
+        check("notices: its Done reaches the house, the app away",
+              wait { self.told("POST /v1/done").contains { $0.contains("ferns") } } && app.state != .runningForeground, "state \(app.state.rawValue)")
+        steer("issue", "65")
+
+        // Settings says they are on.
+        open(at: house, more: ["--push", "--settings"])
+        check("settings: says notifications are on", el("notices").waitForExistence(timeout: 8) && wait { self.el("notices").label.contains("are on") },
+              el("notices").label)
+        shot("notices-settings")
+    }
+
+    private var masthead: String { el("masthead").exists ? el("masthead").label : "no masthead" }
+
+    private var badge: String { springboard.icons["chintan"].firstMatch.value as? String ?? "" }
+
+    private func push(_ kind: String, title: String, body: String, extra: String) {
+        let aps = "{\"alert\": {\"title\": \"\(title)\", \"body\": \"\(body)\"}, \"sound\": \"default\", \"category\": \"\(kind)\"}"
+        try? Data("{\"aps\": \(aps), \(extra)}".utf8).write(to: URL(fileURLWithPath: heard + ".push"), options: .atomic)
+    }
+
+    private func banner(_ title: String) -> XCUIElement {
+        springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS %@", title)).firstMatch
+    }
+
+    private func tapNotice(_ title: String) -> Bool {
+        let notice = banner(title)
+        guard notice.waitForExistence(timeout: 15) else { return false }
+        pause(0.6)
+        notice.tap()
+        return app.wait(for: .runningForeground, timeout: 8)
+    }
+
+    private func wait(_ seconds: TimeInterval = 10, until so: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if so() { return true }
+            pause(0.3)
+        }
+        return false
+    }
+
+    // Every line of the stand-in's log that has this ask.
+    private func told(_ ask: String) -> [String] {
+        ((try? String(contentsOfFile: heard, encoding: .utf8)) ?? "").components(separatedBy: "\n").filter { $0.contains(ask) }
     }
 
     // The app opened afresh at an address, on the fixtures' own day; the
     // hold on the painting alone files nothing (`--keep-staged`).
-    private func open(at address: String) {
+    private func open(at address: String, more: [String] = []) {
         app.terminate()
-        app.launchArguments = ["--house", address, "--today", "2026-12-25", "--keep-staged"]
+        app.launchArguments = ["--house", address, "--today", "2026-12-25", "--keep-staged"] + more
         app.launch()
     }
 
@@ -368,6 +490,14 @@ final class ChintanAudit: XCTestCase {
                 Thread.sleep(forTimeInterval: 1)
                 audit("settings")
             }
+        }
+
+        // A thing as its notice opens it.
+        app.launchArguments += ["--row", "Water the ferns \u{1F4C5} " + Date.now.formatted(.iso8601.year().month().day())]
+        app.launch()
+        if el("thing done").waitForExistence(timeout: 15) {
+            Thread.sleep(forTimeInterval: 2)
+            audit("a thing")
         }
     }
 

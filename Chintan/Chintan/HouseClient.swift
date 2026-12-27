@@ -346,6 +346,18 @@ struct HouseClient {
         guard (200..<300).contains(http.statusCode) else { throw HouseError.unreachable }
     }
 
+    // The same door for a thing marked done from its notice, its answer
+    // told like the senses, so one the house did not hear can wait.
+    func markDone(_ text: String) async -> Told {
+        guard let body = try? JSONEncoder().encode(["text": text]) else { return .refused }
+        return await tell("/v1/done", body, within: 15)
+    }
+
+    // The phone's push token, already in its shape (Push), told the same way.
+    func pushToken(_ body: Data) async -> Told {
+        await tell("/v1/push/token", body, within: 12)
+    }
+
     // A painting kept: the house files the work in the vault's baithak,
     // {"id", "title", "artist", "year"}. A house without this door answers 404.
     func keep(_ painting: Painting) async throws {

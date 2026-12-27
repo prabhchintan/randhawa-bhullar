@@ -53,6 +53,8 @@ struct LetterIssue: Codable, Equatable {
     @Published private(set) var opened = UserDefaults.standard.integer(forKey: LetterStore.openedKey)
     // The numbers of the issues the phone holds, newest first.
     @Published private(set) var past: [Int] = []
+    // An issue asked for by its number (a tapped notice); the letter takes it up.
+    @Published var wanted: Int?
 
     private static let openedKey = "letter.opened"
     private static let file = Kept.file("letter.json")
@@ -149,6 +151,9 @@ struct LetterView: View {
     @State private var onScreen: [String: Date] = [:]
     // An older issue asked for at the letter's end; nil is the newest.
     @State private var older: Int?
+    // An issue asked for that the phone does not hold yet, while it comes.
+    @State private var awaited: Int?
+    @State private var asked = false
     // The piece that leads the screen, and whether his place is being kept
     // yet (not until the letter has returned to where he was).
     @State private var lead: String?
@@ -203,7 +208,34 @@ struct LetterView: View {
     // marks given and the row's second half open.
     var eyes: String?
 
-    private var issue: LetterIssue? { older.flatMap(store.kept) ?? store.issue }
+    private var issue: LetterIssue? {
+        // Never the letter before, passed off as the one he asked for.
+        if awaited != nil { return nil }
+        return older.flatMap(store.kept) ?? store.issue
+    }
+
+    // The issue a notice named: turned to at once when the phone holds it,
+    // else waited for on the bare sheet; one that does not come leaves the
+    // newest the phone has.
+    private func take(_ no: Int?, _ proxy: ScrollViewProxy) {
+        guard let no else { return }
+        store.wanted = nil
+        settleAll()
+        onScreen = [:]
+        if store.kept(no) != nil {
+            older = no == store.issue?.issue ? nil : no
+            proxy.scrollTo("head", anchor: .top)
+            return
+        }
+        older = nil
+        awaited = no
+        // The first reading, on opening, is already on its way.
+        guard asked else { return }
+        Task {
+            await store.read()
+            awaited = nil
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -238,7 +270,7 @@ struct LetterView: View {
                         }
                         ending(issue, proxy)
                             .id("end")
-                    } else if store.loaded {
+                    } else if store.loaded, awaited == nil {
                         Text("The letter comes in the morning.")
                             .font(Face.italic(17))
                             .foregroundStyle(Theme.ink.opacity(0.7))
@@ -262,11 +294,14 @@ struct LetterView: View {
                 dismiss()
             }
             .task(id: issue?.issue) { await arrive(proxy) }
+            .onChange(of: store.wanted, initial: true) { _, no in take(no, proxy) }
         }
         .safeAreaInset(edge: .top, spacing: 0) { band }
         .background(Theme.plaque.ignoresSafeArea())
         .task {
             await store.read()
+            asked = true
+            awaited = nil
             Marks.shared.flush()
         }
         // The clock takes the paper's ink while the letter is open: graphite
@@ -297,7 +332,9 @@ struct LetterView: View {
     // The letter opened, or turned to another issue: noted on the ledger,
     // marked read, and returned to where he was in it.
     private func arrive(_ proxy: ScrollViewProxy) async {
-        guard let issue else { return }
+        // A notice may turn the letter to another issue as it opens: the
+        // arrival it overtakes marks nothing read and moves nothing.
+        guard let issue, store.wanted == nil, !Task.isCancelled else { return }
         Taps.shared.end("letter")
         Taps.shared.begin("letter", id: String(issue.issue))
         store.markOpened(issue.issue)
@@ -323,9 +360,11 @@ struct LetterView: View {
         } else if let place = LetterStore.place(in: issue.issue), issue.pieces.contains(where: { $0.id == place }) {
             // A beat for the page to be laid, then straight there, no ride down.
             try? await Task.sleep(for: .seconds(0.12))
+            guard !Task.isCancelled else { return }
             proxy.scrollTo(place, anchor: .top)
             try? await Task.sleep(for: .seconds(0.3))
         }
+        guard !Task.isCancelled else { return }
         lead = nil
         keeping = true
         led(issue)
@@ -430,6 +469,7 @@ struct LetterView: View {
     }
 
     private var headLine: String {
+        if let awaited { return "No. \(awaited) is on its way" }
         guard let issue else { return store.loaded ? "No letter yet" : "" }
         return [issue.dateWords, "No. \(issue.issue)"].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }

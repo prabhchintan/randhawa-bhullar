@@ -29,12 +29,17 @@ struct ChintanApp: App {
         _ = Health.shared
         _ = Motion.shared
         _ = Metrics.shared
+        // A notice tapped or marked done while the app was shut finds its hearer.
+        _ = Push.shared
         Wakes.register()
         Wakes.ask()
         #endif
     }
 
     @Environment(\.scenePhase) private var phase
+    #if !targetEnvironment(macCatalyst)
+    @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var phone
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -54,6 +59,7 @@ struct ChintanApp: App {
                 Health.shared.freshen()
                 Motion.shared.freshen()
                 Metrics.shared.freshen()
+                Task { await Push.shared.freshen() }
                 // The widget hangs a fresh work each time the app is opened.
                 WidgetCenter.shared.reloadAllTimelines()
             }

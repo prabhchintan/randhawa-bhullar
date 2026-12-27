@@ -36,6 +36,8 @@
 #   book@person     one person's visits
 #   book@nobody     the book with nobody new: Home's own sentence, the
 #                   earlier people still beneath it
+#   thing           a thing off the board as its notice opens it; @late past
+#                   its day with its reasons, @gone no longer on the board
 #   settings        the Settings sheet
 #   home+large      Home at the largest standard text size
 #   letter@deep+large   the long piece at the largest standard text size
@@ -60,7 +62,7 @@ case "${1:-}" in
 esac
 if [ "${1:-}" = "--signed" ]; then SEE_SIGN=1; shift; fi
 OUT=${1:?usage: see.sh OUTDIR [look ...]}; shift
-LOOKS=${*:-home home@long home@empty home@away home@pale home@dark home@line home@label home@alone home@old letter letter@deep letter@picks letter@picture letter@x letter@end letter@marks letter@place book book@person book@nobody settings home+large home@long+large letter@deep+large}
+LOOKS=${*:-home home@long home@empty home@away home@pale home@dark home@line home@label home@alone home@old letter letter@deep letter@picks letter@picture letter@x letter@end letter@marks letter@place book book@person book@nobody thing thing@late thing@gone settings home+large home@long+large letter@deep+large}
 ROOT=$(cd "$HERE/../.." && pwd)
 DD=${SEE_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/chintan-see}
 DEVICE=${SEE_DEVICE:-iPhone 16 Pro}
@@ -168,6 +170,9 @@ for mode in light dark; do
       book) ARGS=(--open book) ;;
       book@person) ARGS=(--open person) ;;
       book@nobody) steer home empty; steer nobody 1; ARGS=(--open book) ;;
+      thing) ARGS=(--row "Return the library books, due back today 📅 $(date +%F)") ;;
+      thing@late) ARGS=(--row "Pay the water bill (a late fee after Friday; the account number is on the last letter) 📅 $(date -v-2d +%F)") ;;
+      thing@gone) ARGS=(--row "Feed the neighbour's cat 📅 $(date +%F)") ;;
       settings) ARGS=(--settings) ;;
       settings@*) ARGS=(--settings --open "${look#settings@}") ;;
       *@*) ARGS=(--open "${look#*@}") ;;

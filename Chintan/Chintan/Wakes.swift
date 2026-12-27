@@ -54,6 +54,9 @@ enum Wakes {
         }
         let work = Task {
             await PhoneWord.shared.say(.wake)?.value
+            #if !targetEnvironment(macCatalyst)
+            await Push.shared.flush()
+            #endif
             await Motion.shared.drained()
             await Health.shared.catchUp(within: seconds)
             end(true)
