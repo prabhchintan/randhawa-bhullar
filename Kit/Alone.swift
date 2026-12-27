@@ -38,7 +38,13 @@ struct Wall<Content: View>: View {
             .opacity(standsAlone ? 0 : 1)
             .allowsHitTesting(!standsAlone)
             .accessibilityHidden(standsAlone)
-            .overlay { if standsAlone { looking } }
+            // The catch for alone's touches stays in place and is only
+            // switched on and off, so nothing fades out over the controls.
+            .overlay {
+                looking
+                    .allowsHitTesting(standsAlone)
+                    .accessibilityHidden(!standsAlone)
+            }
             .overlay { footLine }
             .background {
                 PaintedGround(image: feed.image, veil: standsAlone ? 0 : veil, foot: standsAlone ? 0 : foot,

@@ -35,6 +35,11 @@ struct ContentView: View {
     @State private var alone = false
     /// The museum's card, raised by a hold on the painting's line.
     @State private var labelOpen = false
+    /// Counts each return from the painting alone. The clock coming back
+    /// moves the safe area, and at the largest text the memories line kept
+    /// a stale frame for VoiceOver; the legend is drawn afresh once the
+    /// screen has settled, so every control is where it says it is.
+    @State private var returns = 0
 
     private var hasArt: Bool { feed.image != nil }
 
@@ -263,6 +268,7 @@ struct ContentView: View {
                         // lines the hint wraps to.
                         .padding(.horizontal, 30)
                 }
+                .id(returns)
             }
         }
         .padding(.horizontal, 28)
@@ -346,6 +352,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: labelOpen) { _, open in if open { Haptic.soft() } }
+        .onChange(of: alone) { _, now in
+            guard !now else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(0.7))
+                returns += 1
+            }
+        }
         // The card follows the work: when the wall goes bare, it folds.
         .onChange(of: hasArt) { _, has in if !has { labelOpen = false } }
     }
