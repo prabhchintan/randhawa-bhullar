@@ -3,16 +3,18 @@ import SwiftUI
 import UserNotifications
 
 // The house's word when the app is shut (Prab, 2026-12-27; chunk F): Apple
-// push, two kinds and no other, nothing made on the phone. LETTER opens the
-// letter it names (`issue`); BOARD opens the thing it names (`row`, the line
-// as the board prints it), with one act on the lock screen, Done, told to
-// the house in the background. The words are the house's, shown as sent.
+// push, nothing made on the phone. LETTER opens the letter it names
+// (`issue`); BOARD opens the thing it names (`row`, the line as the board
+// prints it), with Done, Tonight and Tomorrow on the lock screen, told to
+// the house in the background. From 2026-12-29 two more, each with an `id`:
+// WORD, one plain line (a wake word) that opens Home, and SIGNIN, a sign-in
+// to check, with Me and Not me. The words are the house's, shown as sent.
 // Asked for once, on the way home from a letter, never on a first frame.
 // The contract the house sends by is in SPRINT.md, under F.
 @MainActor final class Push: NSObject, ObservableObject {
     static let shared = Push()
 
-    enum Kind: String { case letter = "LETTER", board = "BOARD" }
+    enum Kind: String { case letter = "LETTER", board = "BOARD", word = "WORD", signin = "SIGNIN" }
     enum Allowed { case unasked, off, on }
     // Where a tapped notice leads; Home follows it and lets it go.
     enum Asked: Equatable { case letter(Int), board(String) }
@@ -21,6 +23,7 @@ import UserNotifications
     @Published var asked: Asked?
 
     private static let doneAct = "DONE"
+    private static let actsKey = "push.acts.waiting"
     private static let waitingKey = "push.done.waiting"
     private static let heardKey = "push.token.heard"
     private let center = UNUserNotificationCenter.current()
@@ -30,6 +33,9 @@ import UserNotifications
     // Things marked done that the house has not heard, each with its time.
     private var waiting: [String: Date]
     private var sending: Set<String> = []
+    // Buttons pressed that the house has not heard, oldest first.
+    private var unheard: [[String: String]]
+    private var pressing = false
 
     // The house's eyes are never asked and never registered, but for the
     // walk's own look at this (`--push`).
@@ -38,12 +44,20 @@ import UserNotifications
 
     private override init() {
         waiting = defaults.dictionary(forKey: Self.waitingKey) as? [String: Date] ?? [:]
+        unheard = defaults.array(forKey: Self.actsKey) as? [[String: String]] ?? []
         super.init()
         center.delegate = self
         let done = UNNotificationAction(identifier: Self.doneAct, title: "Done", options: [])
+        let tonight = UNNotificationAction(identifier: "TONIGHT", title: "Tonight", options: [])
+        let tomorrow = UNNotificationAction(identifier: "TOMORROW", title: "Tomorrow", options: [])
+        let me = UNNotificationAction(identifier: "ME", title: "Me", options: [])
+        // Not me is his alarm: the phone is unlocked first, so a pocket cannot raise it.
+        let notMe = UNNotificationAction(identifier: "NOTME", title: "Not me", options: [.authenticationRequired, .destructive])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Kind.letter.rawValue, actions: [], intentIdentifiers: []),
-            UNNotificationCategory(identifier: Kind.board.rawValue, actions: [done], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.board.rawValue, actions: [done, tonight, tomorrow], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.word.rawValue, actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Kind.signin.rawValue, actions: [me, notMe], intentIdentifiers: []),
         ])
     }
 
@@ -60,6 +74,7 @@ import UserNotifications
             await tellToken()
         }
         await flush()
+        await press()
     }
 
     // The one ask. The system shows it once in the app's life; after that
@@ -142,6 +157,35 @@ import UserNotifications
         }
     }
 
+    // MARK: The other buttons
+
+    // A button other than Done: kept on the phone first, then told to the
+    // house, so one pressed off the tailnet goes with the next opening.
+    func pressed(_ body: [String: String]) async {
+        unheard.append(body)
+        defaults.set(unheard, forKey: Self.actsKey)
+        await press()
+    }
+
+    // What waits goes, oldest first; an act the house refuses is let go, and
+    // one it cannot hear stops the line until the next opening.
+    private func press() async {
+        guard !pressing, let address = Keychain.loadHouseAddress(), !address.isEmpty else { return }
+        pressing = true
+        defer { pressing = false }
+        while let first = unheard.first {
+            let told = await HouseClient(baseAddress: address).pushAct(first)
+            if told == .unheard { return }
+            unheard.removeFirst()
+            defaults.set(unheard, forKey: Self.actsKey)
+            if told == .heard, first["kind"] == Kind.board.rawValue, let row = first["row"] {
+                await clear { $0 == .board && $1["row"] as? String == row }
+                await HomeStore.shared.read()
+                count()
+            }
+        }
+    }
+
     // MARK: The badge
 
     // One for a letter he has not opened, one when a thing is past its day.
@@ -171,12 +215,37 @@ import UserNotifications
 
     nonisolated private static func number(_ any: Any?) -> Int? { any as? Int ?? (any as? String).flatMap(Int.init) }
 
-    // What a notice names, or nil when it is neither of the two kinds.
+    // Where a notice leads, or nil when it leads only to Home (a word, a
+    // sign-in) or is none of the house's kinds.
     nonisolated private static func named(_ content: UNNotificationContent) -> Asked? {
         switch Kind(rawValue: content.categoryIdentifier) {
         case .letter: return number(content.userInfo["issue"]).map(Asked.letter)
         case .board: return (content.userInfo["row"] as? String).flatMap { $0.isEmpty ? nil : .board($0) }
-        case nil: return nil
+        case .word, .signin, nil: return nil
+        }
+    }
+
+    // Whether a notice is one of the house's kinds and whole: shown while the app is open.
+    nonisolated private static func ours(_ content: UNNotificationContent) -> Bool {
+        switch Kind(rawValue: content.categoryIdentifier) {
+        case .letter, .board: return named(content) != nil
+        case .word, .signin: return !((content.userInfo["id"] as? String) ?? "").isEmpty
+        case nil: return false
+        }
+    }
+
+    // A button's word for the house: the kind, the act, and the row or the id the notice carried.
+    nonisolated private static func body(_ content: UNNotificationContent, _ act: String) -> [String: String]? {
+        guard let kind = Kind(rawValue: content.categoryIdentifier) else { return nil }
+        switch kind {
+        case .board:
+            guard let row = content.userInfo["row"] as? String, !row.isEmpty, act == "TONIGHT" || act == "TOMORROW" else { return nil }
+            return ["kind": kind.rawValue, "act": act, "row": row]
+        case .signin:
+            guard let id = content.userInfo["id"] as? String, !id.isEmpty, act == "ME" || act == "NOTME" else { return nil }
+            return ["kind": kind.rawValue, "act": act, "id": id]
+        case .letter, .word:
+            return nil
         }
     }
 }
@@ -186,7 +255,7 @@ extension Push: UNUserNotificationCenterDelegate {
     // so its row is there. Another kind is not shown.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void) {
-        let ours = Self.named(notification.request.content) != nil
+        let ours = Self.ours(notification.request.content)
         show(ours ? [.banner, .list, .sound, .badge] : [])
         if ours { Task { @MainActor in await HomeStore.shared.read() } }
     }
@@ -197,9 +266,12 @@ extension Push: UNUserNotificationCenterDelegate {
                                             withCompletionHandler over: @escaping () -> Void) {
         let named = Self.named(response.notification.request.content)
         let act = response.actionIdentifier
+        let pressed = Self.body(response.notification.request.content, act)
         Task { @MainActor in
             if case .board(let row) = named, act == Self.doneAct {
                 await self.done(row)
+            } else if let pressed {
+                await self.pressed(pressed)
             } else if act == UNNotificationDefaultActionIdentifier, let named {
                 self.asked = named
             }

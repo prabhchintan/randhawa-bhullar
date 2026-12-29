@@ -858,6 +858,18 @@ F. Settings and the edges. The health dot; settings one tap away; a
      notice, sends `POST /v1/done {"text": row}`. Unheard,
      or a 404, it waits on the phone up to two days and is sent again, so a
      second done of one line should answer 2xx; any other 4xx lets it go.
+   - From the build of 2026-12-29, his word that day (take what is not a
+     conversation off Telegram): BOARD carries three acts, Done, Tonight and
+     Tomorrow. WORD is one plain line, `"category": "WORD"` with `"id"`
+     beside `aps`; a tap opens Home; the house rewrites it in place with
+     `apns-collapse-id` and ends it with `apns-expiration`. SIGNIN is a
+     sign-in to check, `"category": "SIGNIN"` with `"id"` ("SERVICE|stamp"),
+     acts Me and Not me (Not me asks for the unlock first). Every act but
+     Done goes `POST /v1/push/act {"kind", "act", "row" or "id"}` with act
+     one of TONIGHT, TOMORROW, ME, NOTME; kept on the phone until a 2xx or a
+     refusal, so one pressed off the tailnet goes with the next opening.
+     The house sends WORD and SIGNIN only to a build numbered 202612292100
+     or later.
    - `issue` and `row` stand beside `aps`, never inside it. A payload with
      another category, or without its key, is not shown while the app is
      open and leads nowhere when tapped. The title and body are shown as sent.

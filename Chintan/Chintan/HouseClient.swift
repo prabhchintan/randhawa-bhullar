@@ -353,6 +353,13 @@ struct HouseClient {
         return await tell("/v1/done", body, within: 15)
     }
 
+    // A button on a notice (Push): the board's Tonight and Tomorrow, a
+    // sign-in's Me and Not me, {"kind", "act", "row" or "id"}.
+    func pushAct(_ body: [String: String]) async -> Told {
+        guard let data = try? JSONEncoder().encode(body) else { return .refused }
+        return await tell("/v1/push/act", data, within: 15)
+    }
+
     // The phone's push token, already in its shape (Push), told the same way.
     func pushToken(_ body: Data) async -> Told {
         await tell("/v1/push/token", body, within: 12)
