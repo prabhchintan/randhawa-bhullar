@@ -868,7 +868,7 @@ F. Settings and the edges. The health dot; settings one tap away; a
      Done goes `POST /v1/push/act {"kind", "act", "row" or "id"}` with act
      one of TONIGHT, TOMORROW, ME, NOTME; kept on the phone until a 2xx or a
      refusal, so one pressed off the tailnet goes with the next opening.
-     The house sends WORD and SIGNIN only to a build numbered 202612292100
+     The house sends WORD and SIGNIN only to a build numbered 202612292011
      or later.
    - `issue` and `row` stand beside `aps`, never inside it. A payload with
      another category, or without its key, is not shown while the app is
