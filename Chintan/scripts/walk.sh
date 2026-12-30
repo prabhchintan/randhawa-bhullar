@@ -61,6 +61,9 @@ finish() {
   xcrun simctl terminate "$UDID" "$APPID" 2>/dev/null || true
   xcrun simctl status_bar "$UDID" clear 2>/dev/null || true
   xcrun simctl ui "$UDID" appearance light 2>/dev/null || true
+  # The simulator is shut when the look is over: left booted, its test
+  # daemon held a whole core for three days and the fan with it (2026-12-30).
+  xcrun simctl shutdown "$UDID" 2>/dev/null || true
 }
 trap finish EXIT
 sleep 1
