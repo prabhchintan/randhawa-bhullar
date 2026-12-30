@@ -53,7 +53,10 @@ them, and the rule that keeps that story quiet live in
   dot opens its own week where weeks follow ISO, and a year of 52 weeks shows
   52; a week across New Year names the right year. Checked by
   `scripts/yearturn.swift`.
-- Next: whatever the loop learns.
+- Next: whatever the loop learns. First, seen on the walk of 2026-12-30: at
+  the largest text the minutes line still truncates ("Minute 1,283 o...").
+  It waits for the quiet tempo to lift, and for the redraw if that comes
+  first.
 - Considering: a year picker to look at past years' grids; the minutes scale
   on Apple Watch someday.
 
