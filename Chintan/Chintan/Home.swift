@@ -1034,16 +1034,16 @@ struct HomeView: View {
                 .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 24) {
                     withAnimation(.snappy) { labelOpen.toggle() }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens the museum's card, with keep and Settings")
+                .accessibilityAction { withAnimation(.snappy) { labelOpen.toggle() } }
+                .accessibilityAction(named: "Keep this painting") { keep() }
+                .accessibilityAction(named: "Settings") { showSettings = true }
+                .accessibilityIdentifier("label")
                 rings
             }
             .opacity(labelOpen ? 0.3 : 1)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens the museum's card, with keep and Settings")
-            .accessibilityAction { withAnimation(.snappy) { labelOpen.toggle() } }
-            .accessibilityAction(named: "Keep this painting") { keep() }
-            .accessibilityAction(named: "Settings") { showSettings = true }
-            .accessibilityIdentifier("label")
         } else {
             // No work on the wall yet: the hold still reaches Settings.
             Color.clear

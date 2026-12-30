@@ -219,14 +219,18 @@ final class ChintanWalk: XCTestCase {
         el("today").tap()
         check("today: a due row opens the thing whole", el("thing").waitForExistence(timeout: 5), el("today").label)
         shot("today-thing")
-        app.swipeDown(velocity: .fast)
+        // A tap on the picture above the sheet puts it away.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         pause(1.5)
-        if el("thing").exists { app.swipeDown(velocity: .fast); pause(1.5) }
+        if el("thing").exists { el("thing").swipeDown(velocity: .fast); pause(1.5) }
+        check("today: the thing is put away", !el("thing").exists, "")
         el("today").press(forDuration: 0.8)
         check("today: a hold opens it too", el("thing").waitForExistence(timeout: 5), "")
-        app.swipeDown(velocity: .fast)
+        // A tap on the picture above the sheet puts it away.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         pause(1.5)
-        if el("thing").exists { app.swipeDown(velocity: .fast); pause(1.5) }
+        if el("thing").exists { el("thing").swipeDown(velocity: .fast); pause(1.5) }
+        check("today: the thing is put away", !el("thing").exists, "")
         check("today: Home stands after the thing", app.state == .runningForeground && waitHittable(el("line"), 6), el("today").label)
         check("meters: the week's rings are at the foot", el("meters").exists, "")
         // A talk opens its page: the same Home with a day that carries one.
