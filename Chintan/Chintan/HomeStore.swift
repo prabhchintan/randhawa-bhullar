@@ -60,6 +60,9 @@ struct HomeBody: Codable, Equatable {
         var count: Int?
         var kind: String?
         var url: String?
+        // A due thing's own line off the board, whole, so the row opens it
+        // with its reasons and Done.
+        var row: String?
 
         var id: String { key }
 
@@ -72,14 +75,24 @@ struct HomeBody: Codable, Equatable {
         }
     }
 
+    // The house's week in two fractions, the whole and the top model, and
+    // when it turns over, in words ("Wed 9 PM"): the two small rings at
+    // Home's foot (Prab, 2026-12-30: "kinda miss having an eye on it").
+    struct Meters: Codable, Equatable {
+        var week: Double?
+        var top: Double?
+        var resets: String?
+    }
+
     var date: String?
     var dateWords: String?
     var line: Line?
     var rows: [Row]
     var painting: HouseClient.Painting?
+    var meters: Meters?
 
     private enum Keys: String, CodingKey {
-        case date, line, rows, painting
+        case date, line, rows, painting, meters
         case dateWords = "date_words"
     }
 
@@ -95,6 +108,7 @@ struct HomeBody: Codable, Equatable {
         dateWords = try? c.decode(String.self, forKey: .dateWords)
         line = try? c.decode(Line.self, forKey: .line)
         painting = try? c.decode(HouseClient.Painting.self, forKey: .painting)
+        meters = try? c.decode(Meters.self, forKey: .meters)
         rows = ((try? c.decode([Maybe].self, forKey: .rows)) ?? []).compactMap(\.row)
     }
 
@@ -110,6 +124,7 @@ struct HomeBody: Codable, Equatable {
         try c.encodeIfPresent(line, forKey: .line)
         try c.encode(rows, forKey: .rows)
         try c.encodeIfPresent(painting, forKey: .painting)
+        try c.encodeIfPresent(meters, forKey: .meters)
     }
 }
 

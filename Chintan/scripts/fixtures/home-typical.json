@@ -36,7 +36,9 @@
    "label": "TODAY",
    "title": "Return the library books",
    "sub": "Due back at the desk by six",
-   "kind": "due"
+   "kind": "due",
+   "row": "Return the library books (three, due back at the desk by six; the branch closes at 8)"
   }
- ]
+ ],
+ "meters": {"week": 0.38, "top": 0.66, "resets": "Wed 9 PM"}
 }

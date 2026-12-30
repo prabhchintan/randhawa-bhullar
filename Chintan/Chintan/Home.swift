@@ -321,7 +321,7 @@ struct Shell: View {
     }
 
     private var hung: some View {
-        HomeView(alone: $alone, liked: likedNow, lessed: lessedNow, keep: { keep() }, like: { like() }, less: { like("less") })
+        HomeView(alone: $alone, liked: likedNow, lessed: lessedNow, kept: keptNow, keep: { keep() }, like: { like() }, less: { like("less") })
             // Alone, Home and its shade step away; the picture stays.
             .opacity(alone ? 0 : 1)
             .allowsHitTesting(!alone)
@@ -451,8 +451,14 @@ struct Shell: View {
 
     private func keep(staged: Bool = false) {
         Task {
+            let id = gallery.painting?.id
             let answer = await gallery.keep(staged: staged)
-            if case .kept = answer { Taps.shared.note("painting.keep", id: gallery.painting?.id) }
+            if case .kept = answer { Taps.shared.note("painting.keep", id: id) }
+            // Kept, now or before: the card's own word says so from here on.
+            switch answer {
+            case .kept, .already: if let id, !staged { marks.hold("painting", id, "keep") }
+            default: break
+            }
             let (words, gilt): (String, Bool) = switch answer {
             case .kept: ("Kept, in the baithak", true)
             case .already: ("Already in the baithak", true)
@@ -472,6 +478,11 @@ struct Shell: View {
     private var lessedNow: Bool {
         guard let id = gallery.painting?.id else { return false }
         return marks.has("painting", id, "less")
+    }
+
+    private var keptNow: Bool {
+        guard let id = gallery.painting?.id else { return false }
+        return marks.has("painting", id, "keep")
     }
 
     // His like on the work, or his less: "more" or "less" told to the house
@@ -537,6 +548,7 @@ struct Shell: View {
             if await gallery.turn(by, wrap: true) {
                 turned += 1
                 Haptic.light()
+                Taps.shared.note("painting.walk")
             }
         }
     }
@@ -555,19 +567,24 @@ struct Shell: View {
 // hairline; then up to three rows of words, each the full width and a
 // thumb tall: the letter, the visitors, one named thing for today, absent
 // when there is nothing true to say; and the painting's label in one quiet
-// line at the very foot, its museum card and Settings on a hold. Nothing
-// else: no bar, no chips, no meters. The words are the house's (HomeStore);
+// line at the very foot, its museum card and Settings on a hold, with the
+// house's week as two small rings at its far end (his ask, 2026-12-30).
+// Nothing else: no bar, no chips. The words are the house's (HomeStore);
 // the first frame sets the copy the phone kept.
 struct HomeView: View {
     @Binding var alone: Bool
     let liked: Bool
     let lessed: Bool
+    let kept: Bool
     let keep: () -> Void
     let like: () -> Void
     let less: () -> Void
 
     @EnvironmentObject private var gallery: Gallery
     @ObservedObject private var home = HomeStore.shared
+    // The rings touched: for a few seconds the foot says them in words.
+    @State private var meterSaid = 0
+    @State private var meterOpen = false
     @ObservedObject private var letter = LetterStore.shared
     @ObservedObject private var push = Push.shared
     @Environment(\.openURL) private var openURL
@@ -615,8 +632,12 @@ struct HomeView: View {
         .background(alignment: .bottom) { shade }
         .overlay(alignment: .bottom) {
             if labelOpen, let painting = gallery.painting, painting.title != nil {
-                LabelPlaque(painting: painting, liked: liked, lessed: lessed,
-                            keep: { fold(); keep() }, like: { fold(); like() }, less: { fold(); less() },
+                // The card stays up while he marks it, so each word is seen
+                // to turn (Prab, 2026-12-30: the card folded under his thumb
+                // and the words never changed colour). A tap on the picture
+                // folds it, as before.
+                LabelPlaque(painting: painting, liked: liked, lessed: lessed, kept: kept,
+                            keep: keep, like: like, less: less,
                             settings: { fold(); showSettings = true })
                     .padding(.horizontal, Self.margin - 6)
                     .padding(.bottom, 10)
@@ -628,7 +649,10 @@ struct HomeView: View {
         // Home grows to the largest standard text and holds there, so the
         // legend never takes the painting.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .onChange(of: labelOpen) { _, now in if now { Haptic.soft() } }
+        .onChange(of: labelOpen) { _, now in
+            if now { Haptic.soft(); Taps.shared.begin("label", id: gallery.painting?.id) } else { Taps.shared.end("label") }
+        }
+        .onChange(of: thing) { _, now in if now != nil { Taps.shared.note("thing") } }
         .onChange(of: lineOpen) { _, _ in Haptic.tick() }
         .onChange(of: showVisitors) { _, now in if now { Taps.shared.begin("book") } else { Taps.shared.end("book") } }
         // Home from a letter is where the phone asks, once, whether the
@@ -907,7 +931,8 @@ struct HomeView: View {
     // title and mark sit on one baseline, the labels in one column; at the
     // largest text the label stands over its title, so neither is clipped.
     private func wordRow(_ row: HomeBody.Row) -> some View {
-        let opens = row.key == "letter" || row.key == "visitors" || row.key == "settings" || row.url != nil
+        let due = row.key == "today" ? row.row : nil
+        let opens = row.key == "letter" || row.key == "visitors" || row.key == "settings" || row.url != nil || due != nil
         let unread = row.key == "letter" && (row.issue ?? 0) > letter.opened
         let stacked = textSize >= .xxLarge
         let width = measure - (stacked ? 0 : labelColumn) - (opens ? 20 : 0)
@@ -950,6 +975,9 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { open(row) }
+        // A hold opens what a tap does: he reached for a thing's details
+        // that way first (2026-12-30).
+        .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 16) { open(row) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([row.label.capitalized, row.title + (unread ? ", unread" : ""), row.sub ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ". ").plainDashes)
@@ -958,8 +986,8 @@ struct HomeView: View {
         .accessibilityIdentifier(row.key)
     }
 
-    // What a row opens: the letter, the book, Settings, or the page the
-    // house named. A row with nothing behind it (a thing due) opens nothing.
+    // What a row opens: the letter, the book, Settings, a thing due on its
+    // own sheet, or the page the house named.
     private func open(_ row: HomeBody.Row) {
         Haptic.tick()
         switch row.key {
@@ -967,6 +995,12 @@ struct HomeView: View {
         case "visitors": showVisitors = true
         case "settings": showSettings = true
         default:
+            // A thing due stands whole on its own sheet: when it falls, its
+            // reasons, and Done.
+            if row.key == "today", let line = row.row, !line.isEmpty {
+                thing = .init(row: line)
+                return
+            }
             guard let url = row.url.flatMap(URL.init(string:)), url.scheme == "https" || url.scheme == "http" else { return }
             openURL(url)
         }
@@ -981,18 +1015,28 @@ struct HomeView: View {
             let maker = Self.maker(painting)
             let year = (painting.year ?? "").plainDashes
             let tail = [maker, year].filter { !$0.isEmpty }.joined(separator: ", ")
-            ViewThatFits(in: .horizontal) {
-                if !tail.isEmpty { labelText(short + "  \u{00B7}  " + tail) }
-                if !year.isEmpty { labelText(short + "  \u{00B7}  " + year) }
-                labelText(short)
-                labelText(Fit.phrase(short, font: Fit.serif(11, italic: true), width: measure))
+            let room = measure - (home.body?.meters == nil ? 0 : Self.ringsWide)
+            HStack(spacing: 0) {
+                Group {
+                    if meterOpen, let words = meterWords {
+                        labelText(words)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            if !tail.isEmpty { labelText(short + "  \u{00B7}  " + tail) }
+                            if !year.isEmpty { labelText(short + "  \u{00B7}  " + year) }
+                            labelText(short)
+                            labelText(Fit.phrase(short, font: Fit.serif(11, italic: true), width: room))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 24) {
+                    withAnimation(.snappy) { labelOpen.toggle() }
+                }
+                rings
             }
-            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .contentShape(Rectangle())
             .opacity(labelOpen ? 0.3 : 1)
-            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 24) {
-                withAnimation(.snappy) { labelOpen.toggle() }
-            }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Opens the museum's card, with keep and Settings")
@@ -1012,6 +1056,58 @@ struct HomeView: View {
                 .accessibilityAction { showSettings = true }
                 .accessibilityIdentifier("label")
         }
+    }
+
+    // The house's week as two small rings at the foot's far end, the whole
+    // and the top model: gilt on a faint track, saffron once nine tenths
+    // are spent. An eye on it and nothing more; touched, the foot says the
+    // two in words for a few seconds. Absent when the house sent none.
+    private static let ringsWide: CGFloat = 52
+
+    @ViewBuilder private var rings: some View {
+        if let m = home.body?.meters, m.week != nil || m.top != nil {
+            HStack(spacing: 7) {
+                if let week = m.week { ring(week) }
+                if let top = m.top { ring(top) }
+            }
+            .frame(width: Self.ringsWide, height: 40, alignment: .trailing)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                Haptic.tick()
+                Taps.shared.note("meter")
+                meterSaid += 1
+                let shown = meterSaid
+                withAnimation(.smooth) { meterOpen = true }
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    if meterSaid == shown { withAnimation(.smooth) { meterOpen = false } }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(meterWords ?? "The week")
+            .accessibilityIdentifier("meters")
+        }
+    }
+
+    private func ring(_ fraction: Double) -> some View {
+        let spent = min(max(fraction, 0), 1)
+        return ZStack {
+            Circle().stroke(Theme.bone.opacity(0.22), lineWidth: 1.5)
+            Circle().trim(from: 0, to: max(spent, 0.02))
+                .stroke(spent >= 0.9 ? Theme.saffron : Theme.giltOnArt, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 13, height: 13)
+    }
+
+    // "Week 38%  ·  top model 66%  ·  resets Wed 9 PM"
+    private var meterWords: String? {
+        guard let m = home.body?.meters else { return nil }
+        var parts: [String] = []
+        if let week = m.week { parts.append("Week \(Int((week * 100).rounded()))%") }
+        if let top = m.top { parts.append("top model \(Int((top * 100).rounded()))%") }
+        if let resets = m.resets, !resets.isEmpty { parts.append("resets " + resets) }
+        return parts.isEmpty ? nil : parts.joined(separator: "  \u{00B7}  ")
     }
 
     private func labelText(_ words: String) -> some View {
@@ -1078,6 +1174,7 @@ private struct LabelPlaque: View {
     let painting: HouseClient.Painting
     let liked: Bool
     let lessed: Bool
+    let kept: Bool
     let keep: () -> Void
     let like: () -> Void
     let less: () -> Void
@@ -1120,7 +1217,8 @@ private struct LabelPlaque: View {
                 .frame(height: 0.5)
                 .padding(.top, 4)
             HStack(spacing: 0) {
-                word("Keep", run: keep)
+                word(kept ? "Kept" : "Keep", lit: kept, run: keep)
+                    .accessibilityLabel(kept ? "Kept in the baithak" : "Keep this painting")
                     .accessibilityIdentifier("label keep")
                 word("More", lit: liked, run: like)
                     .accessibilityLabel(liked ? "Liked. Take it back" : "More like this")
@@ -1148,12 +1246,19 @@ private struct LabelPlaque: View {
         Text(name)
             .font(Theme.label(.footnote))
             .tracking(1)
+            .fontWeight(lit ? .bold : .regular)
             .foregroundStyle(lit ? Theme.saffron : Theme.gilt)
             .lineLimit(1)
+            // Given, the word stands over a firm rule, as a mark does in the letter.
+            .padding(.bottom, 3)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Theme.saffron.opacity(lit ? 1 : 0)).frame(height: 1.25)
+            }
+            .animation(.snappy, value: lit)
             .padding(.trailing, 20)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
-            .onTapGesture(perform: run)
+            .onTapGesture { Haptic.tick(); run() }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, run)
     }

@@ -173,10 +173,17 @@ final class ChintanWalk: XCTestCase {
             el("label keep").tap()
             pause(2.5)
             check("label: Keep reaches the house", said("POST /v1/keep"), "")
+            // The card stays up under his thumb and its word turns.
+            check("label: the card stands after Keep, and says Kept", el("label keep").exists && el("label keep").label.contains("Kept"), el("label keep").label)
+            el("label like").tap()
+            pause(1)
+            check("label: More turns and the card stands", el("label like").exists && el("label like").label.contains("Liked"), el("label like").label)
+            el("label like").tap()
+            pause(1)
             shot("label-kept")
         }
         pause(2.5)
-        el("label").press(forDuration: 0.9)
+        if !el("settings").exists { el("label").press(forDuration: 0.9) }
         if el("settings").waitForExistence(timeout: 4) {
             el("settings").tap()
             check("settings: opens from the card", el("done").waitForExistence(timeout: 5), "")
@@ -207,12 +214,21 @@ final class ChintanWalk: XCTestCase {
         check("widget: its link lands on Home, its work on the wall", landed && el("label").label.contains("River Landscape"), el("label").label)
         shot("widget-link")
 
-        // TODAY: a thing due opens nothing and breaks nothing.
+        // TODAY: a thing due opens whole on its own sheet, by a tap or a
+        // hold, and Home stands behind it.
         el("today").tap()
+        check("today: a due row opens the thing whole", el("thing").waitForExistence(timeout: 5), el("today").label)
+        shot("today-thing")
+        app.swipeDown(velocity: .fast)
         pause(1.5)
-        check("today: a due row opens nothing and Home stands",
-              app.state == .runningForeground && el("line").isHittable && !el("letter close").exists && !el("done").exists,
-              el("today").label)
+        if el("thing").exists { app.swipeDown(velocity: .fast); pause(1.5) }
+        el("today").press(forDuration: 0.8)
+        check("today: a hold opens it too", el("thing").waitForExistence(timeout: 5), "")
+        app.swipeDown(velocity: .fast)
+        pause(1.5)
+        if el("thing").exists { app.swipeDown(velocity: .fast); pause(1.5) }
+        check("today: Home stands after the thing", app.state == .runningForeground && waitHittable(el("line"), 6), el("today").label)
+        check("meters: the week's rings are at the foot", el("meters").exists, "")
         // A talk opens its page: the same Home with a day that carries one.
         steer("home", "long")
         open(at: house)

@@ -78,6 +78,13 @@ import SwiftUI
         return .heard
     }
 
+    // A mark the house already has by another door (a painting kept through
+    // the shelf): held on the phone so its word shows given, and not told twice.
+    func hold(_ surface: String, _ thing: String, _ mark: String) {
+        guard held.insert(Self.key(surface, thing, mark)).inserted else { return }
+        UserDefaults.standard.set(Array(held.prefix(2000)), forKey: Self.heldKey)
+    }
+
     func say(_ surface: String, _ thing: String, title: String, words: String) {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
