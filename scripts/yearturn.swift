@@ -5,11 +5,14 @@
 //   swiftc -O -parse-as-library Bhullar/Shared/TimeScale.swift \
 //     scripts/yearturn.swift -o /tmp/yearturn && /tmp/yearturn
 //
-// Prints one line per kind of failure and exits 1 on any.
+// Prints one line per kind of failure and exits 1 on any,
+// or when nothing was checked.
 import Foundation
 
 @main
 struct YearTurn {
+    static let everyZone = ["America/New_York", "America/Los_Angeles", "Europe/London", "Asia/Kolkata",
+                            "Pacific/Auckland", "Pacific/Kiritimati", "UTC"]
     static var checks = 0
     static var failures: [String: (count: Int, first: String)] = [:]
 
@@ -31,9 +34,8 @@ struct YearTurn {
 
     static func main() {
         // Zones by name to run a part of the check, or none for all of it.
-        let asked = Array(CommandLine.arguments.dropFirst())
-        let zones = !asked.isEmpty ? asked : ["America/New_York", "America/Los_Angeles", "Europe/London", "Asia/Kolkata",
-                     "Pacific/Auckland", "Pacific/Kiritimati", "UTC"]
+        var zones = Array(CommandLine.arguments.dropFirst())
+        if zones.isEmpty { zones = everyZone }
         // First weekday and the days a first week needs: US, ISO, Monday, Saturday.
         let weeks = [(1, 1), (2, 4), (2, 1), (7, 1)]
         for zone in zones {
@@ -49,7 +51,9 @@ struct YearTurn {
             print("FAILED \(what): \(failure.count) times, first at \(failure.first)")
         }
         print("\(checks) checks, \(failures.values.reduce(0) { $0 + $1.count }) failed")
-        exit(failures.isEmpty ? 0 : 1)
+        // A run that checked nothing is not a pass: swiftc -O once dropped the
+        // default zones and this printed "0 checks, 0 failed" and exited 0.
+        exit(failures.isEmpty && checks > 0 ? 0 : 1)
     }
 
     static func turn(into year: Int, _ calendar: Calendar, _ name: String) {
