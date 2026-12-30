@@ -99,6 +99,17 @@ struct HouseClient {
         return try JSONDecoder().decode(Shelf.self, from: data).paintings
     }
 
+    // His own wall (since 2026-12-30): every work he kept, liked or saved,
+    // the newest mark first, each picture held by the house at
+    // /v1/kept/ID.FIT.jpg. A house without this door answers 404.
+    func kept() async throws -> [Painting] {
+        guard let url = url("/v1/kept") else { throw HouseError.noAddress }
+        let (data, response) = try await Self.read(url, seconds: 30)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw HouseError.noDoor }
+        struct Wall: Decodable { let paintings: [Painting] }
+        return try JSONDecoder().decode(Wall.self, from: data).paintings
+    }
+
     // One fresh work for the Mac wall, off the house's whole wide pool; each
     // ask is a new one, nothing hung twice in a day. A house without this
     // door answers 404 and the wall turns through the wide shelf instead.

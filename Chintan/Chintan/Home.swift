@@ -321,7 +321,7 @@ struct Shell: View {
     }
 
     private var hung: some View {
-        HomeView(alone: $alone, liked: likedNow, lessed: lessedNow, kept: keptNow, keep: { keep() }, like: { like() }, less: { like("less") })
+        HomeView(alone: $alone, liked: likedNow, lessed: lessedNow, kept: keptNow, keep: { keep() }, like: { like() }, less: { like("less") }, yours: { yours() })
             // Alone, Home and its shade step away; the picture stays.
             .opacity(alone ? 0 : 1)
             .allowsHitTesting(!alone)
@@ -469,6 +469,26 @@ struct Shell: View {
         }
     }
 
+    // The card's Yours: his own wall and back. The swipes walk whichever is up.
+    private func yours(staged: Bool = false) {
+        Task {
+            if gallery.walkingOwn {
+                await gallery.walkShelf()
+                Taps.shared.note("painting.own", id: "back")
+                await say(Foot(words: "Back to today's wall", gilt: true), aloud: "Back to today's wall")
+                return
+            }
+            let answer = await gallery.walkOwn(staged: staged)
+            let (words, gilt): (String, Bool) = switch answer {
+            case .opened(let n): ("Your wall: \(n) work\(n == 1 ? "" : "s"), the newest first", true)
+            case .empty: ("Nothing on your wall yet; keep or like a work", false)
+            case .unheard: ("Your wall is out of reach just now", false)
+            }
+            if gallery.walkingOwn { Taps.shared.note("painting.own", id: "open") }
+            await say(Foot(words: words, gilt: gilt), aloud: words)
+        }
+    }
+
     // Whether the work on the wall is one he has liked, by the shelf's own id.
     private var likedNow: Bool {
         guard let id = gallery.painting?.id else { return false }
@@ -579,6 +599,7 @@ struct HomeView: View {
     let keep: () -> Void
     let like: () -> Void
     let less: () -> Void
+    let yours: () -> Void
 
     @EnvironmentObject private var gallery: Gallery
     @ObservedObject private var home = HomeStore.shared
@@ -636,8 +657,8 @@ struct HomeView: View {
                 // to turn (Prab, 2026-12-30: the card folded under his thumb
                 // and the words never changed colour). A tap on the picture
                 // folds it, as before.
-                LabelPlaque(painting: painting, liked: liked, lessed: lessed, kept: kept,
-                            keep: keep, like: like, less: less,
+                LabelPlaque(painting: painting, liked: liked, lessed: lessed, kept: kept, own: gallery.walkingOwn,
+                            keep: keep, like: like, less: less, yours: yours,
                             settings: { fold(); showSettings = true })
                     .padding(.horizontal, Self.margin - 6)
                     .padding(.bottom, 10)
@@ -1175,9 +1196,11 @@ private struct LabelPlaque: View {
     let liked: Bool
     let lessed: Bool
     let kept: Bool
+    let own: Bool
     let keep: () -> Void
     let like: () -> Void
     let less: () -> Void
+    let yours: () -> Void
     let settings: () -> Void
 
     var body: some View {
@@ -1226,7 +1249,11 @@ private struct LabelPlaque: View {
                 word("Less", lit: lessed, run: less)
                     .accessibilityLabel(lessed ? "Less like this, given. Take it back" : "Less like this")
                     .accessibilityIdentifier("label less")
-                Spacer(minLength: 8)
+                // His own wall, and lit while the swipes walk it.
+                word("Yours", lit: own, run: yours)
+                    .accessibilityLabel(own ? "Your wall. Back to today's" : "Your wall, everything kept, liked and saved")
+                    .accessibilityIdentifier("label yours")
+                Spacer(minLength: 4)
                 word("Settings", run: settings)
                     .accessibilityIdentifier("settings")
             }
@@ -1255,7 +1282,7 @@ private struct LabelPlaque: View {
                 Rectangle().fill(Theme.saffron.opacity(lit ? 1 : 0)).frame(height: 1.25)
             }
             .animation(.snappy, value: lit)
-            .padding(.trailing, 20)
+            .padding(.trailing, 16)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .onTapGesture { Haptic.tick(); run() }

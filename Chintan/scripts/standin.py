@@ -16,6 +16,7 @@ launches without a restart:
                             404 while LOG.nohome exists, so the app is seen
                             on the house's older doors.
     GET /v1/paintings       the shelf, the lead first; /v1/paintings/ID.FIT.jpg
+    GET /v1/kept            his own wall: the shelf's works, the last first
     GET /v1/letter          the letter, its number from LOG.issue (65)
     GET /fx/white.png       a drawing on a white ground, made here
     GET /fx/wide.png        a wide dark picture, made here
@@ -224,6 +225,9 @@ class Door(BaseHTTPRequestHandler):
             return self.send(200, data, tag=tag)
         if path == "/v1/paintings":
             return self.answer(200, {"paintings": shelf()})
+        if path == "/v1/kept":
+            # his own wall: the shelf's works, the last first, so its lead is not the day's
+            return self.answer(200, {"paintings": shelf()[::-1]})
         if re.fullmatch(r"/v1/paintings/[A-Za-z0-9.-]+\.jpg", path):
             file = os.path.join(FIX, os.path.basename(path))
             if not os.path.isfile(file):

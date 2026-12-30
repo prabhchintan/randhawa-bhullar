@@ -182,6 +182,20 @@ final class ChintanWalk: XCTestCase {
             pause(1)
             shot("label-kept")
         }
+        // Yours: his own wall goes up behind the card, the word turns, and
+        // the same word goes back to the day's.
+        if el("label yours").exists {
+            el("label yours").tap()
+            pause(3)
+            check("yours: the house is asked for his wall", said("GET /v1/kept"), "")
+            check("yours: the word turns while his wall is up", el("label yours").exists && el("label yours").label.contains("Back"), el("label yours").label)
+            shot("label-yours")
+            el("label yours").tap()
+            pause(2)
+            check("yours: the same word goes back to the day's wall", el("label yours").exists && !el("label yours").label.contains("Back"), el("label yours").label)
+        } else {
+            check("yours: the card carries the word", false, "")
+        }
         pause(2.5)
         if !el("settings").exists { el("label").press(forDuration: 0.9) }
         if el("settings").waitForExistence(timeout: 4) {

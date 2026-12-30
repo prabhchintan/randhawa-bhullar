@@ -62,6 +62,11 @@ final class Gallery: ObservableObject {
     @Published private(set) var under: UIImage?
     // The painting that stood the day before today's, kept on the phone.
     @Published private(set) var yesterday: HouseClient.Painting?
+    // His own wall (Prab, 2026-12-30 16:42, his yes): every work he kept,
+    // liked or saved, the newest first, and whether the swipes walk it now.
+    // The walk is the app's while it is open; a fresh launch is the day's shelf.
+    @Published private(set) var own: [HouseClient.Painting] = []
+    @Published private(set) var walkingOwn = false
 
     // Drawn pictures, the last three shown at most: each is thirteen
     // megabytes drawn at the phone's size, and the whole shelf once stayed
@@ -135,6 +140,7 @@ final class Gallery: ObservableObject {
     private static let folder = Kept.folder("paintings")
     private static let shelfFile = folder.appendingPathComponent("shelf.json")
     private static let yesterdayFile = folder.appendingPathComponent("yesterday.json")
+    private static let ownFile = folder.appendingPathComponent("own.json")
     private static let chosenKey = "gallery.chosen"
     private static let dayFormat: DateFormatter = {
         let f = DateFormatter()
@@ -217,13 +223,17 @@ final class Gallery: ObservableObject {
             try? FileManager.default.removeItem(at: Self.file(p))
             pictures[p.key] = nil
         }
-        if showing, chosen(in: fresh).key != painting?.key || image == nil { await show(chosen(in: fresh), animated: true) }
+        // While he walks his own wall the shelf is stocked behind it, unshown.
+        if showing, !walkingOwn, chosen(in: fresh).key != painting?.key || image == nil { await show(chosen(in: fresh), animated: true) }
         // The rest of the shelf comes down quietly, so next and an evening
         // without the house both have pictures; what left the shelf leaves the phone.
         for p in fresh where !FileManager.default.fileExists(atPath: Self.file(p).path) {
             _ = await fetch(p, from: house)
         }
-        let keep = Set((fresh + hung + [yesterday].compactMap { $0 }).map { $0.key + ".jpg" } + ["shelf.json", "yesterday.json", "hung.json"])
+        if own.isEmpty, let data = try? Data(contentsOf: Self.ownFile) {
+            own = (try? JSONDecoder().decode([HouseClient.Painting].self, from: data)) ?? []
+        }
+        let keep = Set((fresh + hung + own + [yesterday].compactMap { $0 }).map { $0.key + ".jpg" } + ["shelf.json", "yesterday.json", "hung.json", "own.json"])
         for name in (try? FileManager.default.contentsOfDirectory(atPath: Self.folder.path)) ?? [] where !keep.contains(name) {
             try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(name))
         }
@@ -252,14 +262,66 @@ final class Gallery: ObservableObject {
         if wrap { to = (to + ready.count) % ready.count }
         guard ready.indices.contains(to) else { return false }
         let p = ready[to]
-        UserDefaults.standard.set(p.key + "|" + Self.today, forKey: Self.chosenKey)
+        // The day's choice is the shelf's; a step along his own wall leaves it.
+        if !walkingOwn { UserDefaults.standard.set(p.key + "|" + Self.today, forKey: Self.chosenKey) }
         await show(p, animated: true)
         return true
+    }
+
+    // What a turn to his own wall came to.
+    enum Owning { case opened(Int), empty, unheard }
+
+    // His own wall: the list the phone holds, then the house's, the newest
+    // work shown and the swipes walking the rest. Every picture comes down
+    // once and stays, so the wall walks with no house in reach. `staged`
+    // walks the shelf as his own, for the house's eyes.
+    func walkOwn(staged: Bool = false) async -> Owning {
+        if own.isEmpty, let data = try? Data(contentsOf: Self.ownFile) {
+            own = (try? JSONDecoder().decode([HouseClient.Painting].self, from: data)) ?? []
+        }
+        if staged { own = shelf }
+        var house: HouseClient?
+        if !staged, let address = Keychain.loadHouseAddress(), !address.isEmpty {
+            let asked = HouseClient(baseAddress: address)
+            house = asked
+            if let fresh = try? await asked.kept(), !fresh.isEmpty {
+                own = fresh
+                try? JSONEncoder().encode(fresh).write(to: Self.ownFile, options: .atomic)
+            }
+        }
+        guard !own.isEmpty else { return house == nil ? .unheard : .empty }
+        // Open on the newest whose picture is here, or with none here, the
+        // newest, brought down by show itself.
+        let first = own.first { FileManager.default.fileExists(atPath: Self.file($0).path) } ?? own[0]
+        walkingOwn = true
+        await show(first, animated: true)
+        guard image != nil, painting?.key == first.key else {
+            walkingOwn = false
+            return .unheard
+        }
+        if let house {
+            let list = own
+            Task { [weak self] in
+                for p in list where !FileManager.default.fileExists(atPath: Gallery.file(p).path) {
+                    guard let self, self.walkingOwn else { return }
+                    _ = await self.fetch(p, from: house)
+                }
+            }
+        }
+        return .opened(own.count)
+    }
+
+    // Back to the day's shelf, on the work he chose today.
+    func walkShelf() async {
+        walkingOwn = false
+        guard !shelf.isEmpty else { return }
+        await show(chosen(in: shelf), animated: true)
     }
 
     // A tap on the widget: the work it hung, when the phone holds it too,
     // chosen for the day; otherwise the painting on the wall stays.
     func choose(id: String) async {
+        walkingOwn = false
         guard let p = walk.first(where: { $0.id == id }), p.key != painting?.key else { return }
         UserDefaults.standard.set(p.key + "|" + Self.today, forKey: Self.chosenKey)
         await show(p, animated: true)
@@ -498,9 +560,9 @@ final class Gallery: ObservableObject {
 
     // Back and forth through what the wall has hung; the shelf when it has
     // hung nothing yet.
-    private var walk: [HouseClient.Painting] { hung.isEmpty ? shelfWalk : hung }
+    private var walk: [HouseClient.Painting] { walkingOwn ? own : hung.isEmpty ? shelfWalk : hung }
     #else
-    private var walk: [HouseClient.Painting] { shelfWalk }
+    private var walk: [HouseClient.Painting] { walkingOwn ? own : shelfWalk }
     private var hung: [HouseClient.Painting] { [] }
     #endif
 
