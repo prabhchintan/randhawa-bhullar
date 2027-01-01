@@ -30,8 +30,11 @@ launches without a restart:
                             the frame (the phone's cut, not the house's own
                             cut for a widget's shape)
     GET /v1/glance          the widget's peek: an invented line, Imbox and day
+    GET /v1/places          the circles to watch, from LOG.places (a JSON list;
+                            none while it is missing), and their tag
     GET /v1/health          ok
-    POST anything           200, and the body kept in LOG
+    POST /v1/location       200 with the places' tag; 503 while LOG.deaf exists
+    POST anything else      200, and the body kept in LOG
 
 The days in the book are moved by whole days, so the newest visit is always
 within the last day or two and every hour stays the waking hour it was
@@ -139,6 +142,11 @@ def board():
     return "OPEN\n" + "\n".join(things) + "\n"
 
 
+def places():
+    listed = json.loads(said("places", "[]"))
+    return {"tag": hashlib.sha1(json.dumps(listed).encode()).hexdigest()[:8], "places": listed}
+
+
 def png(width, height, colour):
     """A picture made here, one pixel at a time: colour(x, y) gives (r, g, b)."""
     rows = b"".join(b"\x00" + bytes(c for x in range(width) for c in colour(x, y)) for y in range(height))
@@ -207,6 +215,13 @@ class Door(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/v1/location":
+            if os.path.exists(LOG + ".deaf"):
+                with open(LOG, "a") as f:
+                    f.write(f"{time.time():.1f} DEAF {self.path}\n")
+                return self.answer(503, {})
+            self.note(body)
+            return self.answer(200, {"place": "out", "places": places()["tag"]})
         self.note(body)
         self.answer(200, {"ok": True})
 
@@ -215,6 +230,8 @@ class Door(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/v1/health":
             return self.answer(200, {"ok": True})
+        if path == "/v1/places":
+            return self.answer(200, places())
         if path == "/v1/home":
             if os.path.exists(LOG + ".nohome"):
                 return self.answer(404, {})

@@ -16,6 +16,9 @@
 		CA000000000000000000000C /* ChintanWalk.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA100000000000000000000E /* ChintanWalk.swift */; };
 		CA000000000000000000000D /* VisitorsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1000000000000000000010 /* VisitorsView.swift */; };
 		CA000000000000000000000E /* Whereabouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1000000000000000000011 /* Whereabouts.swift */; };
+		CA00000000000000000000F2 /* Places.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000F2 /* Places.swift */; };
+		CA00000000000000000000F3 /* Places.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000F2 /* Places.swift */; };
+		CA00000000000000000000F4 /* PlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000F4 /* PlacesTests.swift */; };
 		CA000000000000000000000F /* PhoneWord.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1000000000000000000012 /* PhoneWord.swift */; };
 		CA00000000000000000000A1 /* Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000A1 /* Health.swift */; };
 		CA00000000000000000000A2 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10000000000000000000A2 /* Motion.swift */; };
@@ -84,6 +87,8 @@
 		CA100000000000000000000F /* ChintanWalk.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ChintanWalk.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA1000000000000000000010 /* VisitorsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitorsView.swift; sourceTree = "<group>"; };
 		CA1000000000000000000011 /* Whereabouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Whereabouts.swift; sourceTree = "<group>"; };
+		CA10000000000000000000F2 /* Places.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Places.swift; sourceTree = "<group>"; };
+		CA10000000000000000000F4 /* PlacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesTests.swift; sourceTree = "<group>"; };
 		CA1000000000000000000012 /* PhoneWord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWord.swift; sourceTree = "<group>"; };
 		CA10000000000000000000A1 /* Health.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Health.swift; sourceTree = "<group>"; };
 		CA10000000000000000000A2 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
@@ -152,6 +157,7 @@
 				CA100000000000000000000D /* Theme.swift */,
 				CA1000000000000000000007 /* SettingsView.swift */,
 				CA1000000000000000000011 /* Whereabouts.swift */,
+				CA10000000000000000000F2 /* Places.swift */,
 				CA1000000000000000000012 /* PhoneWord.swift */,
 				CA10000000000000000000A1 /* Health.swift */,
 				CA10000000000000000000A2 /* Motion.swift */,
@@ -193,6 +199,7 @@
 			isa = PBXGroup;
 			children = (
 				CA100000000000000000000E /* ChintanWalk.swift */,
+				CA10000000000000000000F4 /* PlacesTests.swift */,
 			);
 			path = ChintanWalk;
 			sourceTree = "<group>";
@@ -339,6 +346,7 @@
 				CA0000000000000000000001 /* ChintanApp.swift in Sources */,
 				CA000000000000000000000D /* VisitorsView.swift in Sources */,
 				CA000000000000000000000E /* Whereabouts.swift in Sources */,
+				CA00000000000000000000F2 /* Places.swift in Sources */,
 				CA000000000000000000000F /* PhoneWord.swift in Sources */,
 				CA00000000000000000000A1 /* Health.swift in Sources */,
 				CA00000000000000000000A2 /* Motion.swift in Sources */,
@@ -369,6 +377,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				CA000000000000000000000C /* ChintanWalk.swift in Sources */,
+				CA00000000000000000000F3 /* Places.swift in Sources */,
+				CA00000000000000000000F4 /* PlacesTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

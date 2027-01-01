@@ -8,8 +8,12 @@ import UIKit
 // to the house (`POST /v1/location`) and is forgotten; the phone keeps only
 // the place the house named and when. With the always permission, each place
 // he stays is told too, once on coming and once on leaving (CLVisit, near free
-// as well). Asked for on the Settings sheet, never at launch. Made at launch
-// all the same, so a wake in the background finds its delegate.
+// as well), and the phone watches the circles the house named (GET
+// /v1/places, CLMonitor), telling it within about a minute of his crossing
+// one, the app open or not. iOS holds the circles; the phone keeps only the
+// list's tag, how many, and the ids of those he is inside. Asked for on the
+// Settings sheet, never at launch. Made at launch all the same, so a wake in
+// the background finds its delegate.
 @MainActor
 final class Whereabouts: NSObject, ObservableObject {
     static let shared = Whereabouts()
@@ -25,8 +29,27 @@ final class Whereabouts: NSObject, ObservableObject {
     private let manager = CLLocationManager()
     private let defaults = UserDefaults.standard
     private var lastSent: Date?
-    // Visits the house did not hear, held in memory only until the next send.
-    private var unheard: [CLVisit] = []
+    // Visits and crossings the house did not hear, held in memory only until
+    // the next send, oldest first.
+    private var unheard: [Unheard] = []
+
+    private enum Unheard {
+        case visit(CLVisit)
+        case crossing(Fix)
+    }
+
+    // How many places are watched for the house.
+    @Published private(set) var watching: Int
+    // One monitor for the life of the process, opened again under the same
+    // name on every launch; Apple allows one at a time. Letters only: a hyphen
+    // in the name ends the app.
+    private lazy var monitor = Task { await CLMonitor("HousePlaces") }
+    private var listening: Task<Void, Never>?
+    // From iOS 18 a monitor speaks to an app that is not open only while this
+    // is held. Taken only once Always is given, so it never asks for it.
+    private var session: Any?
+    private var tending: Task<Void, Never>?
+    private var tendingWaits = false
 
     // The house's eyes in the simulator never tell the house anything.
     private let eyes = ProcessInfo.processInfo.arguments.contains("--house")
@@ -35,6 +58,7 @@ final class Whereabouts: NSObject, ObservableObject {
         telling = defaults.bool(forKey: "where.telling")
         place = defaults.string(forKey: "where.place")
         heard = defaults.object(forKey: "where.heard") as? Date
+        watching = defaults.integer(forKey: "where.watching")
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -67,6 +91,7 @@ final class Whereabouts: NSObject, ObservableObject {
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
         unheard = []
+        tend()
     }
 
     func openSettings() {
@@ -78,11 +103,13 @@ final class Whereabouts: NSObject, ObservableObject {
     // On opening the app: a fresh fix, if the last one is not recent.
     func freshen() {
         guard telling, !eyes, state == .always || state == .whileOpen else { return }
+        tend()
         if let lastSent, Date().timeIntervalSince(lastSent) < 15 * 60 { return }
         manager.requestLocation()
     }
 
     private func resume() {
+        tend()
         guard telling, !eyes, state == .always || state == .whileOpen else { return }
         manager.startMonitoringSignificantLocationChanges()
         // Visits come only with always; the phone says when he stays.
@@ -102,12 +129,11 @@ final class Whereabouts: NSObject, ObservableObject {
         await send { try await $0.location(fix) }
     }
 
-    // A visit is told once it is known; one the house missed waits for the
-    // next send, a fix's or another visit's, while the app lives.
-    private func send(_ visit: CLVisit) async {
+    // A visit is told once it is known, and a crossing as it happens; one the
+    // house missed waits for the next send, whatever it is, while the app lives.
+    private func send(_ word: Unheard) async {
         guard telling else { return }
-        unheard.append(visit)
-        if unheard.count > 20 { unheard.removeFirst(unheard.count - 20) }
+        unheard = Array((unheard + [word]).suffix(20))
         await send { _ in nil }
     }
 
@@ -116,8 +142,8 @@ final class Whereabouts: NSObject, ObservableObject {
         let house = HouseClient(baseAddress: address)
         lastSent = Date()
         // A wake in the background has a few seconds; ask for them.
-        let task = UIApplication.shared.beginBackgroundTask(withName: "where")
-        defer { UIApplication.shared.endBackgroundTask(task) }
+        let errand = Errand("where")
+        defer { errand.end() }
         // A move that woke the app is a wake in the phone's word too, and the
         // word (with the wifi's name) goes first, so the house reads the fix
         // beside the network it came from.
@@ -128,12 +154,23 @@ final class Whereabouts: NSObject, ObservableObject {
         // Taken out before the first await, so two sends never tell one twice.
         var pending = unheard
         unheard = []
-        while let visit = pending.first {
-            guard let reply = try? await house.location(visit) else { break }
+        flush: while let word = pending.first {
+            do {
+                switch word {
+                case .visit(let visit): last = try await house.location(visit)
+                case .crossing(let fix): last = try await house.location(fix)
+                }
+            } catch HouseError.refused {
+                // A crossing the house will not take (a place it has since let
+                // go) is let go too, or it would hold back all that follow.
+                guard case .crossing = word else { break flush }
+            } catch {
+                break flush
+            }
             pending.removeFirst()
-            last = reply
         }
-        unheard = pending + unheard
+        // Stopped meanwhile: nothing is held.
+        unheard = telling ? Array((pending + unheard).suffix(20)) : []
         if let reply = try? await told(house) { last = reply }
         guard let reply = last else { return }
         heard = Date()
@@ -142,6 +179,131 @@ final class Whereabouts: NSObject, ObservableObject {
             place = named
             defaults.set(named, forKey: "where.place")
         }
+        // The house's list has changed since the phone read it.
+        if reply.places != defaults.string(forKey: "where.placesTag") { await tend().value }
+    }
+}
+
+// The places the house named, watched by iOS itself.
+private extension Whereabouts {
+    var watches: Bool { telling && !eyes && state == .always }
+
+    // The ids of the places he is inside, so a report that only says again
+    // what is held, or the first that he is outside, is not a crossing.
+    var inside: Set<String> {
+        get { Set(defaults.stringArray(forKey: "where.inside") ?? []) }
+        set { defaults.set(newValue.sorted(), forKey: "where.inside") }
+    }
+
+    func count(_ places: Int) {
+        watching = places
+        defaults.set(places, forKey: "where.watching")
+    }
+
+    // The watched set made to agree with the house's list and with his
+    // choice, one turn at a time; asked again while one waits, it is that one.
+    @discardableResult
+    func tend() -> Task<Void, Never> {
+        if tendingWaits, let tending { return tending }
+        let before = tending
+        tendingWaits = true
+        let next = Task {
+            await before?.value
+            tendingWaits = false
+            await settle()
+        }
+        tending = next
+        return next
+    }
+
+    func settle() async {
+        guard !eyes else { return }
+        guard watches else {
+            // Not yet asked, or the phone has not said: nothing to undo.
+            if telling, state == .unasked { return }
+            return await forget()
+        }
+        if #available(iOS 18.0, *), session == nil { session = CLServiceSession(authorization: .always) }
+        listen()
+        let errand = Errand("where.places")
+        defer { errand.end() }
+        guard let address = Keychain.loadHouseAddress(), !address.isEmpty,
+              let list = try? await HouseClient(baseAddress: address).places(), watches else { return }
+        // iOS watches twenty for an app; the house names eighteen at most.
+        let listed = Array(list.places.prefix(18))
+        let monitor = await monitor.value
+        var held: [WatchedPlace] = []
+        for id in await monitor.identifiers {
+            // One whose circle cannot be read matches nothing and is let go.
+            held.append(await Self.circle(id, in: monitor) ?? WatchedPlace(id: id, lat: 0, lon: 0, r: 0))
+        }
+        let change = WatchedPlace.change(from: held, to: listed)
+        count(listed.count)
+        for id in change.remove { await monitor.remove(id) }
+        inside.formIntersection(listed.map(\.id))
+        for place in change.add {
+            let circle = CLMonitor.CircularGeographicCondition(
+                center: CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon), radius: place.r)
+            await monitor.add(circle, identifier: place.id, assuming: inside.contains(place.id) ? .satisfied : .unsatisfied)
+        }
+        defaults.set(list.tag, forKey: "where.placesTag")
+    }
+
+    // Every circle let go, and every word about them.
+    func forget() async {
+        if #available(iOS 18.0, *) { (session as? CLServiceSession)?.invalidate() }
+        session = nil
+        guard watching > 0 || defaults.string(forKey: "where.placesTag") != nil else { return }
+        let monitor = await monitor.value
+        for id in await monitor.identifiers { await monitor.remove(id) }
+        count(0)
+        defaults.removeObject(forKey: "where.placesTag")
+        defaults.removeObject(forKey: "where.inside")
+    }
+
+    func listen() {
+        guard listening == nil else { return }
+        listening = Task {
+            let monitor = await monitor.value
+            do {
+                for try await event in await monitor.events { await crossed(event, in: monitor) }
+            } catch {}
+            listening = nil
+        }
+    }
+
+    func crossed(_ event: CLMonitor.Event, in monitor: CLMonitor) async {
+        guard event.state == .satisfied || event.state == .unsatisfied,
+              let place = await Self.circle(event.identifier, in: monitor), watches else { return }
+        let entered = event.state == .satisfied
+        guard Fix.crossed(satisfied: entered, inside: inside.contains(place.id)) else { return }
+        if entered { inside.insert(place.id) } else { inside.remove(place.id) }
+        let fix = Fix.crossing(of: place, entered: entered, at: event.date, last: manager.location)
+        // Told beside the watching, so the next crossing is not kept waiting.
+        Task { await send(.crossing(fix)) }
+    }
+
+    static func circle(_ id: String, in monitor: CLMonitor) async -> WatchedPlace? {
+        guard let circle = await monitor.record(for: id)?.condition as? CLMonitor.CircularGeographicCondition else { return nil }
+        return WatchedPlace(id: id, lat: circle.center.latitude, lon: circle.center.longitude, r: circle.radius)
+    }
+}
+
+// A few seconds asked of the phone in the background, and given back when the
+// work ends or the phone wants them, so what is held in memory is not lost to
+// an app ended for overstaying.
+@MainActor
+private final class Errand {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -161,7 +323,7 @@ extension Whereabouts: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
-        Task { @MainActor in await self.send(visit) }
+        Task { @MainActor in await self.send(.visit(visit)) }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
@@ -180,6 +342,12 @@ struct WhereaboutsSection: View {
             }
             if let line {
                 Text(line)
+                    .font(.system(.body, design: .serif).italic())
+                    .foregroundStyle(Theme.ink.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let watched {
+                Text(watched)
                     .font(.system(.body, design: .serif).italic())
                     .foregroundStyle(Theme.ink.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
@@ -204,6 +372,12 @@ struct WhereaboutsSection: View {
         case .unasked:
             return nil
         }
+    }
+
+    private var watched: String? {
+        guard whereabouts.telling, whereabouts.state == .always, whereabouts.watching > 0 else { return nil }
+        let places = whereabouts.watching == 1 ? "1 place" : "\(whereabouts.watching) places"
+        return "It is also watching \(places) the house named, and tells it as you come and go."
     }
 
     // The whole of it before he says yes; once on, only the promise.

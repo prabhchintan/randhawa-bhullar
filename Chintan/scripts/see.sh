@@ -43,13 +43,16 @@
 #   letter@deep+large   the long piece at the largest standard text size
 # Any look takes +large; the size goes back to normal after it.
 # Any other NAME@WORD launches Home with `--open WORD`; settings@senses,
-# settings@motion, settings@apps and settings@foot open the sheet there.
+# settings@motion, settings@apps and settings@foot open the sheet there;
+# settings@watching and @watching-1 are the senses with Where you are told
+# always and three places, or one, watched.
 #
 #   bash Chintan/scripts/see.sh --signed OUTDIR ...  signed to run locally, so the app
 #                                                    has a Keychain in the simulator
 #   bash Chintan/scripts/see.sh --walk [OUTDIR]      the walk instead (walk.sh)
 #   bash Chintan/scripts/see.sh --wall [--build] OUTDIR   the Mac wall instead (wall.sh)
 #   bash Chintan/scripts/see.sh --widget OUTDIR      the widget (widget.sh)
+#   bash Chintan/scripts/see.sh --places OUTDIR      the watched places (places.sh)
 #
 # Beside each plate, NAME-MODE.asked lists what that launch asked the house,
 # so a look can prove Home is one call.
@@ -58,6 +61,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 case "${1:-}" in
   --walk) shift; exec bash "$HERE/walk.sh" "$@" ;;
   --wall) shift; exec bash "$HERE/wall.sh" "$@" ;;
+  --places) shift; exec bash "$HERE/places.sh" "$@" ;;
   --widget) shift; exec bash "$HERE/widget.sh" "$@" ;;
 esac
 if [ "${1:-}" = "--signed" ]; then SEE_SIGN=1; shift; fi
@@ -177,6 +181,10 @@ for mode in light dark; do
       thing@late) ARGS=(--row "Pay the water bill (a late fee after Friday; the account number is on the last letter) 📅 $(date -v-2d +%F)") ;;
       thing@gone) ARGS=(--row "Feed the neighbour's cat 📅 $(date +%F)") ;;
       settings) ARGS=(--settings) ;;
+      settings@watching*)
+        xcrun simctl privacy "$UDID" grant location-always "$APPID"
+        COUNT=3; [ "$look" = settings@watching-1 ] && COUNT=1
+        ARGS=(--settings --open senses -where.telling YES -where.watching "$COUNT") ;;
       settings@*) ARGS=(--settings --open "${look#settings@}") ;;
       *@*) ARGS=(--open "${look#*@}") ;;
     esac

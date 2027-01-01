@@ -13,6 +13,7 @@ enum HouseError: Error {
     case noAddress
     case unreachable
     case noDoor
+    case refused
 }
 
 struct HouseClient {
@@ -398,17 +399,19 @@ struct HouseClient {
     // Where the phone is, told to the house and forgotten: {"lat", "lon",
     // "acc", "at"}, nil keys left out. The house answers with the place it knows it by (home,
     // work, out) or none yet. A house without this door answers 404.
-    struct Heard: Decodable { let place: String? }
+    // "places" is the tag of the places it wants watched (since 2027-01-01).
+    struct Heard: Decodable {
+        let place: String?
+        let places: String?
+    }
 
-    private struct Fix: Encodable {
-        let lat: Double
-        let lon: Double
-        let acc: Double
-        let at: String
-        var kind: String?
-        var arrived: String?
-        var departed: String?
-        var dwell: Int?
+    // The places the house wants watched, 18 at most. A house without this
+    // door answers 404.
+    func places() async throws -> HousePlaces {
+        guard let url = url("/v1/places") else { throw HouseError.noAddress }
+        let (data, response) = try await Self.read(url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw HouseError.noDoor }
+        return try JSONDecoder().decode(HousePlaces.self, from: data)
     }
 
     func location(_ fix: CLLocation) async throws -> Heard {
@@ -438,7 +441,9 @@ struct HouseClient {
         return try await location(fix)
     }
 
-    private func location(_ fix: Fix) async throws -> Heard {
+    // Already in its shape: the two above, and a watched place crossed
+    // (Fix.crossing).
+    func location(_ fix: Fix) async throws -> Heard {
         guard let whereURL = url("/v1/location") else { throw HouseError.noAddress }
         var request = URLRequest(url: whereURL)
         request.httpMethod = "POST"
@@ -448,8 +453,9 @@ struct HouseClient {
         let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw HouseError.unreachable }
         if http.statusCode == 404 || http.statusCode == 405 { throw HouseError.noDoor }
+        if (400..<500).contains(http.statusCode) { throw HouseError.refused }
         guard (200..<300).contains(http.statusCode) else { throw HouseError.unreachable }
-        return (try? JSONDecoder().decode(Heard.self, from: data)) ?? Heard(place: nil)
+        return (try? JSONDecoder().decode(Heard.self, from: data)) ?? Heard(place: nil, places: nil)
     }
 
     // The phone's own word, already in its shape (PhoneWord). Heard on a 2xx;
