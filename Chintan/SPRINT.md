@@ -788,6 +788,10 @@ N. The senses (Prab, 2026-09-24 18:50, at the door, verbatim: "it's worth
    until the next send. Left: seen on his phone, and the house reading
    "kind" (sprint 29's line). Next: slice 5, the background tasks and the
    nightly fold, then the Shortcut offered once.
+   Slice 4b built (2027-01-01): the house's named places watched by iOS
+   itself (CLMonitor), each coming and going told to `/v1/location`. Left:
+   a real crossing on his phone, above all one that wakes an app the system
+   had ended; the simulator proved it in front and behind another app only.
    Slice 5 built, the wakes (sprint 30): Wakes.swift, an app refresh asked
    for half an hour on and a processing run each night from 02:00 on the
    charger with a network; each says "wake", drains Motion, then Health
@@ -1318,6 +1322,52 @@ Q. The widget (Prab, 2026-09-27 19:26, verbatim: "i like this so much that
   letter the caption under the tile, not inside it.
 
 ## The ledger (newest first)
+
+- 2027-01-01 · the phone watches the house's named places (the house's steer,
+  his yes of the day; the senses, slice 4b). 5556cc3. Told always, the phone
+  reads `GET /v1/places` (on launch, on opening, and when a location answer
+  carries another tag), hands the circles to iOS, and posts "enter" or "exit"
+  with the place's id as he crosses one, the app open or behind another. One
+  the house did not hear waits with the visits, oldest first, twenty at most;
+  a crossing the house refuses (4xx) is let go. While Using, or Stop telling,
+  lets every circle go. Settings, Where you are: "It is also watching 3
+  places the house named, and tells it as you come and go."
+  The API: the target is iOS 17.0, so CLMonitor, no fallback needed. Two
+  things learned: a hyphen in the monitor's name ends the app at launch, so
+  it is "HousePlaces"; and from iOS 18 its events reach an app not in use
+  only while a CLServiceSession for Always is held, so one is, taken only
+  once Always is already given.
+  Proved by `see.sh --places OUT` (new, places.sh; `--built` reuses the last
+  build) against the stand-in with invented circles: ten unit tests on the
+  pure parts (Places.swift) and fifteen checks in the simulator, all PASS: in
+  front, behind another app, the house deaf and then told in order, a
+  changed tag, a fresh launch, an empty list, While Using. Two bodies as
+  heard: {"lat":10.5,"lon":20.25,"acc":5,"at":"2027-01-01T22:58:42Z",
+  "kind":"enter","name":"the-museum"} and {"lat":10.55,"lon":20.25,"acc":5,
+  "at":"2027-01-01T22:58:44Z","kind":"exit","name":"the-museum"}.
+  Seen: settings@watching, @watching-1 and @watching+large, light and dark.
+  The walk: 61 of 61 PASS. The audit lists 92 findings; the walk never opens
+  the room with the new line on, so that line was judged from the plates, not
+  by the audit. The Mac wall still builds (built only, not looked at).
+  Not proven: a real phone, a crossing that wakes an app the system had
+  ended, and how soon iOS says it outside the simulator. Stop telling letting
+  the circles go was read in the code, not pressed.
+  For the house to check: before the script proved whom it talked to, two
+  test launches between 17:50 and 17:56 Eastern never reached the stand-in,
+  most likely sent to an address an older look had left in the simulator's
+  Keychain (saving the stand-in's over it mended it). Which house
+  that was could not be read afterwards. If a fix near 10.5, 20.25 was heard
+  then, it is the simulator's: drop it. The script now saves the stand-in's
+  address first and wakes no sense until the stand-in has heard the app.
+  For his word: the room's note still says the phone "keeps nothing but the
+  word". It now keeps the list's tag, the count and the ids of the places he
+  is inside (so nothing is told twice), and iOS holds the circles; the steer
+  allowed one new line only, so the note was left.
+  Also for the house: each look's build.log carries the house's address, and
+  /tmp/see/last is kept as an artifact of a public repository, so this last
+  look leaves the log out; a look copied whole with cp -r would carry it.
+  No new door.
+  Funnel: nothing
 
 - 2026-12-27 · notifications, the app side (the house's steer, his yes of the
   day; chunk F). ed7b091 and the commit carrying this line. The first time he
